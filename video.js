@@ -100,7 +100,8 @@ function cleanSettings(cfg, s = {}) {
 const ASSET_ID = /^[A-Za-z0-9_.:-]{6,200}$/;
 const okId = (x) => typeof x === "string" && ASSET_ID.test(x);
 const KIND_WORD = { image: "image", video: "video", audio: "audio" };
-function buildInput(cfg, ref = {}) {
+function buildInput(cfg, ref) {
+  ref = ref || {}; // no reference = the page sends null
   if (ref.type === "refs") {
     const items = (Array.isArray(ref.items) ? ref.items : []).filter((i) => i && okId(i.assetId));
     for (const i of items) {
