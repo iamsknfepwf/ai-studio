@@ -143,6 +143,8 @@ async function getAccessToken() {
       catch (e) { console.error("[video] refresh lock:", e.message); break; }
       if (!locked) await new Promise((r) => setTimeout(r, 1500));
     }
+    // Never refresh without the lock: two copies spending one token breaks the login.
+    if (!locked) throw httpErr(503, "Artlist login is busy, try again in a moment");
     try {
       try { tokenState = (await store.getJSON("artlist-token")) || tokenState; }
       catch (e) { console.error("[video] re-read token:", e.message); }
@@ -347,8 +349,16 @@ async function refreshJob(job) {
   job.lastCheck = { at: job.updatedAt, status: st, raw: JSON.stringify(data).slice(0, 800) };
 
   // fileUrl = direct CDN MP4 (preferred), downloadUrl = MCP-proxied.
+  job.lastCheckError = null;
+
   const fileUrl = d.fileUrl || d.file_url || d.videoUrl || d.video_url || d.url || d.downloadUrl || d.download_url;
-  if (DONE_STATES.includes(st) || (fileUrl && !FAILED_STATES.includes(st))) {
+  if (st === "unavailable") {
+    // Artlist: "The generation result is unavailable. This does not mean the
+    // generation failed. Tell the user the result is unavailable; do not poll
+    // again or automatically retry the generation."
+    job.status = "unavailable";
+    job.error = d.message || "The result is unavailable";
+  } else if (DONE_STATES.includes(st) || (fileUrl && !FAILED_STATES.includes(st))) {
     job.status = "completed";
     job.completedAt = job.completedAt || job.updatedAt;
     job.videoUrl = fileUrl || job.videoUrl;

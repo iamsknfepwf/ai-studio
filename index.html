@@ -572,6 +572,9 @@ function card(job) {
   } else if (job.status === 'failed') {
     thumb = `<div class="thumb failed"${arStyle}><div class="center"><div class="err">This video couldn't be made.<br>Please try again.</div></div></div>`;
     meta = `<span class="dot failed"></span>Failed · ${esc(ago(job.updatedAt || job.createdAt))}`;
+  } else if (job.status === 'unavailable') {
+    thumb = `<div class="thumb failed"${arStyle}><div class="center"><div class="err" style="color:var(--fg2)">This video's result isn't available.<br>Please generate it again.</div></div></div>`;
+    meta = `<span class="dot failed"></span>Unavailable · ${esc(ago(job.updatedAt || job.createdAt))}`;
   } else {
     const p = pct(job);
     thumb = `<div class="thumb pending"${arStyle}><div class="center">
@@ -672,6 +675,7 @@ function openStream(id) {
       job.updatedAt = new Date().toISOString();
       if (d.status === 'completed' && !job.completedAt) job.completedAt = job.updatedAt;
       if (wasPending && d.status === 'completed') toast('Video ready ✓');
+      if (wasPending && d.status === 'unavailable') toast("A video's result isn't available. Please generate it again.");
       if (wasPending && d.status === 'failed') {
         console.error('Video failed:', d.error);
         toast("A video couldn't be made. Please try again.");
