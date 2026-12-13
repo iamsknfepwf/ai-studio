@@ -304,7 +304,7 @@ function card(job) {
   </div>`;
 }
 
-let renderedKey = '';
+let renderedKey = null; // null = nothing drawn yet (so an empty list still shows "No videos yet")
 function render() {
   const running = jobs.filter(j => j.status === 'pending').length;
   const done = jobs.filter(j => j.status === 'completed').length;
