@@ -361,9 +361,15 @@ const ready = (async () => {
     jobs = (await store.getJSON("jobs")) || [];
     // Videos given up on only because no "done" reply was recognised in time
     // get checked again (if started in the last 24 hours).
+    // Videos marked "unavailable" (the status tool's 9-minute limit) in the
+    // last 24 hours get looked up again with download_generation.
     for (const j of jobs) {
-      if (j.status === "failed" && /^No result after/.test(j.error || "") && Date.now() - Date.parse(j.createdAt) < DAY) {
+      const recent = Date.now() - Date.parse(j.createdAt) < DAY;
+      if (recent && j.status === "failed" && /^No result after/.test(j.error || "")) {
         j.status = "pending"; j.error = null;
+      }
+      if (recent && j.status === "unavailable") {
+        j.status = "pending"; j.error = null; j.late = true; j.nextLateCheck = 0; j.lateChecks = 0;
       }
     }
     console.log(`[video] storage: ${store.kind} · ${jobs.length} saved jobs · token ${currentRefreshToken() ? "present" : "MISSING"}`);
@@ -420,7 +426,46 @@ async function startGeneration(modelKey, prompt, rawSettings, reference) {
   return job;
 }
 
+// get_generation_status stops watching a generation 9 minutes after it was
+// created and then answers "unavailable" — but slow videos (e.g. HappyWan
+// 1080p with several references) can finish later. So after that, check
+// with download_generation (no time limit), which returns the link once the
+// video exists. Checked every 30 s, for up to LATE_GIVE_UP_MS after creation.
+const LATE_CHECK_EVERY_MS = 30 * 1000;
+const LATE_GIVE_UP_MS = 3 * 60 * 60 * 1000;
+
+async function checkLateJob(job) {
+  if (job.nextLateCheck && Date.now() < job.nextLateCheck) return job;
+  job.nextLateCheck = Date.now() + LATE_CHECK_EVERY_MS;
+  job.lateChecks = (job.lateChecks || 0) + 1;
+  job.updatedAt = new Date().toISOString();
+  let data = null;
+  try {
+    data = await callTool("download_generation", { generationId: job.id });
+  } catch (e) {
+    data = { status: "not_ready", message: e.message }; // not finished yet (or a passing error)
+  }
+  const d = { ...(data.result || {}), ...data };
+  job.lastCheck = { at: job.updatedAt, status: "late:" + String(d.status || ""), raw: JSON.stringify(data).slice(0, 800) };
+  const url = d.fileUrl || d.file_url || d.url || d.downloadUrl || d.download_url;
+  if (url) {
+    job.status = "completed";
+    job.completedAt = job.updatedAt;
+    job.videoUrl = url;
+    job.downloadUrl = d.downloadUrl || d.download_url || url;
+    job.error = null;
+    job.late = false;
+  } else if (Date.now() - Date.parse(job.createdAt) > LATE_GIVE_UP_MS && job.lateChecks > 1) {
+    job.status = "unavailable";
+    job.late = false;
+    job.error = "The result is unavailable";
+  }
+  saveJobs();
+  return job;
+}
+
 async function refreshJob(job) {
+  if (job.late) return checkLateJob(job);
   // maxWaitSeconds: by default this call waits up to 40s for the result; a
   // short wait keeps our 5-second checks (and several videos at once) quick.
   const data = await callTool("get_generation_status", { generationId: job.id, maxWaitSeconds: 2 });
@@ -436,11 +481,14 @@ async function refreshJob(job) {
 
   const fileUrl = d.fileUrl || d.file_url || d.videoUrl || d.video_url || d.url || d.downloadUrl || d.download_url;
   if (st === "unavailable") {
-    // Artlist: "The generation result is unavailable. This does not mean the
-    // generation failed. Tell the user the result is unavailable; do not poll
-    // again or automatically retry the generation."
-    job.status = "unavailable";
-    job.error = d.message || "The result is unavailable";
+    // "Unavailable" = the status tool stopped watching (9 minutes), not that
+    // the video failed. Keep it as generating and look it up with
+    // download_generation instead (see checkLateJob).
+    job.late = true;
+    job.nextLateCheck = 0;
+    job.stage = "still processing";
+    saveJobs();
+    return checkLateJob(job);
   } else if (DONE_STATES.includes(st) || (fileUrl && !FAILED_STATES.includes(st))) {
     job.status = "completed";
     job.completedAt = job.completedAt || job.updatedAt;
