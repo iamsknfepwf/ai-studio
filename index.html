@@ -242,9 +242,8 @@ button { font-family: var(--font); }
         <div class="label">Reference <span class="opt">optional</span></div>
         <div class="seg ref-tabs" id="refTabs">
           <button data-ref="none">None</button>
-          <button data-ref="images">Images</button>
-          <button data-ref="video">Video</button>
-          <button data-ref="frames">Frames</button>
+          <button data-ref="refs">References</button>
+          <button data-ref="frames">Start / end frame</button>
         </div>
         <div id="refBody"></div>
       </div>
@@ -317,7 +316,7 @@ let OPTIONS = {
   duration: { min: 2, max: 45 },
   resolution: ['480p', '720p', '1080p'],
   arlist_model: ['standard', 'prime'],
-  references: { maxImages: 70, maxVideos: 1 },
+  references: { max: 70, kinds: ['image', 'video', 'audio'] },
 };
 let DEFAULTS = { aspect_ratio: 'adaptive', duration: 5, resolution: '720p', arlist_model: 'standard', generate_audio: true };
 const settings = { ...DEFAULTS };
@@ -409,11 +408,16 @@ function changed(save = true) {
 
 // ── References ─────────────────────────────
 // Each file is uploaded as soon as it is picked; generate waits until all are ready.
-const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-const VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'];
-const LIMITS = { image: 20 * 1024 * 1024, video: 200 * 1024 * 1024 };
+const TYPES = {
+  image: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
+  video: ['video/mp4', 'video/quicktime', 'video/webm'],
+  audio: ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/ogg'],
+};
+const LIMITS = { image: 20 * 1024 * 1024, video: 200 * 1024 * 1024, audio: 50 * 1024 * 1024 };
+const TYPE_HINT = { image: 'JPG, PNG, WebP or GIF', video: 'MP4, MOV or WebM', audio: 'MP3, WAV, M4A/AAC or OGG' };
+const kindOf = (f) => Object.keys(TYPES).find(k => TYPES[k].includes(f.type)) || null;
 let refType = 'none';
-const refs = { images: [], video: null, start: null, end: null };
+const refs = { items: [], start: null, end: null }; // items: images, videos and audio mixed
 let refSeq = 0;
 
 function setRefType(t) {
@@ -423,34 +427,34 @@ function setRefType(t) {
 }
 $('refTabs').onclick = (e) => { const b = e.target.closest('button'); if (b) setRefType(b.dataset.ref); };
 
-function tile(item, slot, wide) {
+function tile(item, slot) {
   if (!item) return '';
-  const media = item.kind === 'video'
-    ? `<video src="${esc(item.preview)}" muted playsinline></video>`
+  const media = item.kind === 'video' ? `<video src="${esc(item.preview)}" muted playsinline></video>`
+    : item.kind === 'audio' ? `<div class="center" style="gap:4px;padding:6px;color:var(--fg2)">
+        <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        <span style="font-size:9px;line-height:1.2;word-break:break-all;max-height:22px;overflow:hidden">${esc(item.name)}</span></div>`
     : `<img src="${esc(item.preview)}" alt="">`;
+  const badge = item.kind === 'video' ? '<span style="position:absolute;left:3px;bottom:3px;font-size:9px;padding:1px 4px;border-radius:3px;background:rgba(0,0,0,.6)">Video</span>' : '';
   const state = item.status === 'uploading' ? '<div class="state">Uploading…</div>'
               : item.status === 'error' ? `<div class="state err">${esc(item.error || 'Upload failed')}</div>` : '';
-  return `<div class="tile${wide ? ' wide' : ''}">${media}${state}<button type="button" class="x" title="Remove" onclick="removeRef('${slot}', ${item.n})">×</button></div>`;
+  return `<div class="tile">${media}${badge}${state}<button type="button" class="x" title="Remove" onclick="removeRef('${slot}', ${item.n})">×</button></div>`;
 }
-function dropZone(slot, kind, multiple, title, sub) {
-  const accept = (kind === 'video' ? VIDEO_TYPES : IMAGE_TYPES).join(',');
-  return `<label class="drop" data-slot="${slot}" data-kind="${kind}">
-    <input type="file" accept="${accept}" ${multiple ? 'multiple' : ''} onchange="pickFiles(this.files, '${slot}', '${kind}'); this.value=''">
+function dropZone(slot, kinds, multiple, title, sub) {
+  const accept = kinds.flatMap(k => TYPES[k]).join(',');
+  return `<label class="drop" data-slot="${slot}" data-kinds="${kinds.join(',')}">
+    <input type="file" accept="${accept}" ${multiple ? 'multiple' : ''} onchange="pickFiles(this.files, '${slot}', '${kinds.join(',')}'); this.value=''">
     <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17,8 12,3 7,8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
     <b>${title}</b><span>${sub}</span></label>`;
 }
 function renderRefs() {
   const body = $('refBody');
-  if (refType === 'images') {
-    const n = refs.images.length, max = OPTIONS.references.maxImages;
-    body.innerHTML = (n < max ? dropZone('images', 'image', true, 'Add images', 'Click or drop · JPG, PNG, WebP') : '')
-      + (n ? `<div class="thumbs">${refs.images.map(i => tile(i, 'images')).join('')}</div>` : '')
-      + `<div class="ref-note">${n} of ${max} images · one image is used as the first frame</div>`;
-  } else if (refType === 'video') {
-    body.innerHTML = refs.video ? tile(refs.video, 'video', true)
-      : dropZone('video', 'video', false, 'Add a video', 'Click or drop · MP4, MOV, WebM');
+  if (refType === 'refs') {
+    const n = refs.items.length, max = OPTIONS.references.max || 70;
+    body.innerHTML = (n < max ? dropZone('items', ['image', 'video', 'audio'], true, 'Add images, videos or audio', 'Click or drop · you can mix them') : '')
+      + (n ? `<div class="thumbs">${refs.items.map(i => tile(i, 'items')).join('')}</div>` : '')
+      + `<div class="ref-note">${n} of ${max} · images set the look, videos the motion, audio drives sound and speech</div>`;
   } else if (refType === 'frames') {
-    const slot = (key, title) => `<div><div class="frame-title">${title}</div>${refs[key] ? tile(refs[key], key) : dropZone(key, 'image', false, 'Add', 'image')}</div>`;
+    const slot = (key, title) => `<div><div class="frame-title">${title}</div>${refs[key] ? tile(refs[key], key) : dropZone(key, ['image'], false, 'Add', 'image')}</div>`;
     body.innerHTML = `<div class="frames">${slot('start', 'Start frame')}${slot('end', 'End frame (optional)')}</div>`;
   } else {
     body.innerHTML = '';
@@ -458,22 +462,23 @@ function renderRefs() {
   body.querySelectorAll('.drop').forEach(z => {
     z.ondragover = (e) => { e.preventDefault(); z.classList.add('over'); };
     z.ondragleave = () => z.classList.remove('over');
-    z.ondrop = (e) => { e.preventDefault(); z.classList.remove('over'); pickFiles(e.dataTransfer.files, z.dataset.slot, z.dataset.kind); };
+    z.ondrop = (e) => { e.preventDefault(); z.classList.remove('over'); pickFiles(e.dataTransfer.files, z.dataset.slot, z.dataset.kinds); };
   });
 }
 
-function pickFiles(fileList, slot, kind) {
-  const types = kind === 'video' ? VIDEO_TYPES : IMAGE_TYPES;
+function pickFiles(fileList, slot, kindsCsv) {
+  const allowed = kindsCsv.split(',');
   let files = [...fileList].filter(f => {
-    if (!types.includes(f.type)) { toast(kind === 'video' ? 'Use an MP4, MOV or WebM video' : 'Use a JPG, PNG, WebP or GIF image'); return false; }
-    if (f.size > LIMITS[kind]) { toast(kind === 'video' ? 'That video is too large (max 200 MB)' : 'That image is too large (max 20 MB)'); return false; }
+    const kind = kindOf(f);
+    if (!kind || !allowed.includes(kind)) { toast('Use ' + allowed.map(k => TYPE_HINT[k]).join(', or ')); return false; }
+    if (f.size > LIMITS[kind]) { toast(`${f.name} is too large (max ${LIMITS[kind] / 1024 / 1024} MB)`); return false; }
     return true;
   });
-  if (slot === 'images') files = files.slice(0, OPTIONS.references.maxImages - refs.images.length);
+  if (slot === 'items') files = files.slice(0, (OPTIONS.references.max || 70) - refs.items.length);
   else files = files.slice(0, 1);
   for (const f of files) {
-    const item = { n: ++refSeq, kind, name: f.name, preview: URL.createObjectURL(f), status: 'uploading', assetId: null };
-    if (slot === 'images') refs.images.push(item); else refs[slot] = item;
+    const item = { n: ++refSeq, kind: kindOf(f), name: f.name, preview: URL.createObjectURL(f), status: 'uploading', assetId: null };
+    if (slot === 'items') refs.items.push(item); else refs[slot] = item;
     uploadRef(item, f);
   }
   renderRefs();
@@ -481,7 +486,7 @@ function pickFiles(fileList, slot, kind) {
 
 async function uploadRef(item, file) {
   try {
-    const r = await fetch(`${API}/upload?kind=${item.kind}`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
+    const r = await fetch(`${API}/upload?kind=${item.kind}&name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
     const d = await r.json().catch(() => ({}));
     if (r.status === 401) { showLock(); throw new Error('Enter the password first'); }
     if (!r.ok || !d.assetId) throw new Error(d.error || `Upload failed (HTTP ${r.status})`);
@@ -495,7 +500,7 @@ async function uploadRef(item, file) {
 }
 
 function removeRef(slot, n) {
-  if (slot === 'images') refs.images = refs.images.filter(i => i.n !== n);
+  if (slot === 'items') refs.items = refs.items.filter(i => i.n !== n);
   else refs[slot] = null;
   renderRefs();
 }
@@ -503,16 +508,11 @@ function removeRef(slot, n) {
 // What gets sent for the chosen reference (or an error message to show).
 function referencePayload() {
   const busy = (items) => items.some(i => i && i.status === 'uploading');
-  if (refType === 'images') {
-    if (busy(refs.images)) return { wait: 'Wait for the images to finish uploading' };
-    const ids = refs.images.filter(i => i.status === 'ready').map(i => i.assetId);
-    if (!ids.length) return { wait: 'Add at least one image, or choose None' };
-    return { ref: { type: 'images', assetIds: ids } };
-  }
-  if (refType === 'video') {
-    if (busy([refs.video])) return { wait: 'Wait for the video to finish uploading' };
-    if (!refs.video || refs.video.status !== 'ready') return { wait: 'Add a video, or choose None' };
-    return { ref: { type: 'video', videoAssetIds: [refs.video.assetId] } };
+  if (refType === 'refs') {
+    if (busy(refs.items)) return { wait: 'Wait for the files to finish uploading' };
+    const items = refs.items.filter(i => i.status === 'ready').map(i => ({ assetId: i.assetId, kind: i.kind }));
+    if (!items.length) return { wait: 'Add at least one reference, or choose None' };
+    return { ref: { type: 'refs', items } };
   }
   if (refType === 'frames') {
     if (busy([refs.start, refs.end])) return { wait: 'Wait for the frames to finish uploading' };
@@ -550,9 +550,14 @@ function tags(job) {
   if (!s) return '';
   const t = [ratioLabel(s.aspect_ratio), `${s.duration}s`, s.resolution, cap(s.arlist_model || 'standard')];
   if (s.generate_audio === 'false') t.push('No audio');
-  if (job.reference) {
-    const r = job.reference;
-    t.push(r.type === 'images' ? `${r.count} image${r.count > 1 ? 's' : ''}` : r.type === 'video' ? 'Video ref' : 'Frames');
+  const r = job.reference;
+  const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+  if (r?.type === 'refs') {
+    if (r.image) t.push(plural(r.image, 'image'));
+    if (r.video) t.push(plural(r.video, 'video'));
+    if (r.audio) t.push(plural(r.audio, 'audio file'));
+  } else if (r?.type === 'frames') {
+    t.push(r.end ? 'Start + end frame' : 'Start frame');
   }
   return `<div class="card-tags">${t.map(x => `<span>${esc(x)}</span>`).join('')}</div>`;
 }

@@ -24,7 +24,11 @@ const OPTIONS = {
   resolution: ["480p", "720p", "1080p"],
   arlist_model: ["standard", "prime"], // spelled this way in the Artlist API
   generate_audio: [true, false],
-  references: { maxImages: 70, maxVideos: 1 },
+  // Images, videos and audio files can be mixed in one list (Artlist's
+  // get_model_config: image_urls / video_urls / audio_urls); start + end
+  // frames are a separate mode (frameInput, end frame needs a start frame).
+  references: { max: 70, kinds: ["image", "video", "audio"] },
+  promptMax: 20000,
 };
 const DEFAULTS = { aspect_ratio: "adaptive", duration: 5, resolution: "720p", arlist_model: "standard", generate_audio: true };
 const POLL_EVERY_MS = 5000;
@@ -44,30 +48,38 @@ function cleanSettings(s = {}) {
   };
 }
 
-// Builds the "input" field from the chosen reference (or null for text-only).
-const ASSET_ID = /^[A-Za-z0-9_-]{6,100}$/;
+// Builds generate_video's "input" from the chosen reference (null = text only).
+// Format per Artlist's tool schema (the integration spec had it wrong):
+//   one reference  → { assetId }
+//   several        → [{ assetId }, { assetId }, ...]   (images/videos/audio mixed)
+//   frames         → { startFrame: { assetId }, endFrame?: { assetId } }
+const ASSET_ID = /^[A-Za-z0-9_.:-]{6,200}$/;
+const okId = (x) => typeof x === "string" && ASSET_ID.test(x);
 function buildInput(ref = {}) {
-  const ids = (list) => (Array.isArray(list) ? list : []).filter((x) => ASSET_ID.test(String(x)));
-  switch (ref.type) {
-    case "images": {
-      const a = ids(ref.assetIds).slice(0, OPTIONS.references.maxImages);
-      if (!a.length) throw httpErr(400, "Add at least one reference image");
-      return a.length === 1 ? { assetId: a[0] } : { assetIds: a };
-    }
-    case "video": {
-      const v = ids(ref.videoAssetIds).slice(0, OPTIONS.references.maxVideos);
-      if (!v.length) throw httpErr(400, "Add a reference video");
-      return { videoAssetIds: v };
-    }
-    case "frames": {
-      const start = ASSET_ID.test(String(ref.startFrameAssetId)) ? ref.startFrameAssetId : null;
-      const end = ASSET_ID.test(String(ref.endFrameAssetId)) ? ref.endFrameAssetId : null;
-      if (!start) throw httpErr(400, "Add a start frame");
-      return end ? { startFrameAssetId: start, endFrameAssetId: end } : { assetId: start };
-    }
-    default:
-      return null;
+  if (ref.type === "refs") {
+    const ids = (Array.isArray(ref.items) ? ref.items : []).map((i) => i && i.assetId).filter(okId)
+      .slice(0, OPTIONS.references.max);
+    if (!ids.length) throw httpErr(400, "Add at least one reference");
+    return ids.length === 1 ? { assetId: ids[0] } : ids.map((assetId) => ({ assetId }));
   }
+  if (ref.type === "frames") {
+    if (!okId(ref.startFrameAssetId)) throw httpErr(400, "Add a start frame");
+    const input = { startFrame: { assetId: ref.startFrameAssetId } };
+    if (okId(ref.endFrameAssetId)) input.endFrame = { assetId: ref.endFrameAssetId };
+    return input;
+  }
+  return null;
+}
+
+// Short summary of the references, saved with the job (shown as tags).
+function referenceSummary(ref) {
+  if (ref?.type === "frames") return { type: "frames", end: okId(ref.endFrameAssetId) };
+  if (ref?.type === "refs") {
+    const count = { image: 0, video: 0, audio: 0 };
+    for (const i of ref.items || []) if (okId(i?.assetId) && count[i.kind] !== undefined) count[i.kind]++;
+    return { type: "refs", ...count };
+  }
+  return null;
 }
 
 // MCP has no real progress, so estimate it like the Artlist UI does:
@@ -342,7 +354,7 @@ async function startGeneration(prompt, rawSettings, reference) {
   const job = {
     id: generationId, prompt, status: "pending", stage: data.status || "queued",
     settings,
-    reference: input ? { type: reference.type, count: Object.values(input).flat().length } : null,
+    reference: input ? referenceSummary(reference) : null,
     price: typeof data.price === "number" ? data.price : null, // credits charged (kept for records, not shown)
     typicalSecs: typicalSecs(settings),
     createdAt: now, updatedAt: now, completedAt: null,
@@ -354,7 +366,9 @@ async function startGeneration(prompt, rawSettings, reference) {
 }
 
 async function refreshJob(job) {
-  const data = await callTool("get_generation_status", { generationId: job.id });
+  // maxWaitSeconds: by default this call waits up to 40s for the result; a
+  // short wait keeps our 5-second checks (and several videos at once) quick.
+  const data = await callTool("get_generation_status", { generationId: job.id, maxWaitSeconds: 2 });
   // The reply may nest its fields (e.g. under "generation" or "result").
   const d = { ...(data.result || {}), ...(data.generation || {}), ...data };
   const st = String(d.status || d.state || "").toLowerCase();
@@ -400,10 +414,10 @@ setInterval(async () => {
   if (!pending.length || !currentRefreshToken()) return;
   polling = true;
   try {
-    for (const job of pending) {
+    await Promise.all(pending.map(async (job) => {
       try { await refreshJob(job); }
       catch (e) { job.lastCheckError = e.message; console.error("[video] poll", job.id, e.message); }
-    }
+    }));
   } finally { polling = false; }
 }, POLL_EVERY_MS).unref();
 
@@ -445,20 +459,50 @@ router.get("/status", (req, res) => {
   });
 });
 
-// ── Temporary public links for reference uploads ───────────
-// Artlist's upload_image / upload_video take a URL, not a file. So the file
-// is saved briefly on this server under a random, unguessable name, Artlist
-// fetches it from here, and it is deleted after 15 minutes. These links must
-// work without the password, because Artlist's servers fetch them.
+// ── Reference uploads ──────────────────────────────────────
+// Main way: Artlist's presigned upload (upload_* with mimeType + fileName →
+// uploadUrl + uploadId, PUT the bytes, then confirm_upload → assetId).
+// Fallback: give upload_* a temporary public link to the file on this
+// server (imageUrl / videoUrl / audioUrl). Those links use a random,
+// unguessable name, work without the password (Artlist's servers fetch
+// them) and are deleted after 15 minutes.
 const UPLOAD_DIR = path.join(os.tmpdir(), "ai-studio-uploads");
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const UPLOAD_TTL_MS = 15 * 60 * 1000;
 const UPLOAD_TYPES = {
   image: { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" },
   video: { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" },
+  audio: { "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/wave": "wav",
+           "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac", "audio/ogg": "ogg" },
 };
-const UPLOAD_LIMIT = { image: 20 * 1024 * 1024, video: 200 * 1024 * 1024 };
+const UPLOAD_LIMIT = { image: 20 * 1024 * 1024, video: 200 * 1024 * 1024, audio: 50 * 1024 * 1024 };
+const UPLOAD_TOOL = { image: "upload_image", video: "upload_video", audio: "upload_audio" };
+const URL_FIELD = { image: "imageUrl", video: "videoUrl", audio: "audioUrl" };
+const TYPE_HINT = { image: "Use a JPG, PNG, WebP or GIF image", video: "Use an MP4, MOV or WebM video", audio: "Use an MP3, WAV, M4A/AAC or OGG audio file" };
 const tempFiles = new Map(); // name -> { file, mime }
+
+const pickAssetId = (d) => d?.assetId || d?.asset_id || d?.asset?.id || d?.id || null;
+
+async function presignedUpload(kind, file, mime, fileName, size) {
+  const start = await callTool(UPLOAD_TOOL[kind], { mimeType: mime, fileName });
+  if (pickAssetId(start) && !start.uploadUrl) return pickAssetId(start);
+  const uploadUrl = start.uploadUrl || start.upload_url || start.url;
+  const uploadId = start.uploadId || start.upload_id;
+  if (!uploadUrl || !uploadId) throw new Error("no uploadUrl/uploadId: " + JSON.stringify(start).slice(0, 200));
+
+  const put = await fetch(uploadUrl, {
+    method: start.method || "PUT",
+    headers: { "Content-Type": mime, "Content-Length": String(size), ...(start.headers || start.uploadHeaders || {}) },
+    body: fs.createReadStream(file),
+    duplex: "half",
+  });
+  if (!put.ok) throw new Error(`PUT to uploadUrl failed (HTTP ${put.status}): ${(await put.text()).slice(0, 200)}`);
+
+  const done = await callTool("confirm_upload", { uploadId, mimeType: mime, fileName });
+  const assetId = pickAssetId(done);
+  if (!assetId) throw new Error("confirm_upload gave no assetId: " + JSON.stringify(done).slice(0, 200));
+  return assetId;
+}
 
 router.get("/files/:name", (req, res) => {
   const f = tempFiles.get(req.params.name);
@@ -502,27 +546,26 @@ router.get("/model-config", async (req, res) => {
 });
 
 // Upload one reference file (raw body, Content-Type = the file's type).
-//   POST /upload?kind=image|video   →   { assetId }
+//   POST /upload?kind=image|video|audio&name=<file name>   →   { assetId, kind }
 router.post("/upload", async (req, res) => {
-  const kind = req.query.kind === "video" ? "video" : "image";
+  const kind = UPLOAD_TYPES[req.query.kind] ? req.query.kind : "image";
   const mime = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
   const ext = UPLOAD_TYPES[kind][mime];
-  if (!ext) {
-    return res.status(415).json({ error: kind === "video" ? "Use an MP4, MOV or WebM video" : "Use a JPG, PNG, WebP or GIF image" });
-  }
+  if (!ext) return res.status(415).json({ error: TYPE_HINT[kind] });
+  const fileName = String(req.query.name || `reference.${ext}`).replace(/[^\w .()-]/g, "_").slice(0, 200) || `reference.${ext}`;
   const name = crypto.randomBytes(16).toString("hex") + "." + ext;
   const file = path.join(UPLOAD_DIR, name);
 
   // Save the upload to disk, stopping if it is too big.
+  let size = 0;
   try {
     await new Promise((resolve, reject) => {
-      let size = 0;
       const out = fs.createWriteStream(file);
       req.on("data", (chunk) => {
         size += chunk.length;
         if (size > UPLOAD_LIMIT[kind]) {
           req.unpipe(out); out.destroy();
-          reject(httpErr(413, kind === "video" ? "Video is too large (max 200 MB)" : "Image is too large (max 20 MB)"));
+          reject(httpErr(413, `File is too large (max ${UPLOAD_LIMIT[kind] / 1024 / 1024} MB)`));
         }
       });
       req.on("error", reject);
@@ -535,17 +578,25 @@ router.post("/upload", async (req, res) => {
     return res.status(err.status || 500).json({ error: err.message });
   }
 
-  tempFiles.set(name, { file, mime });
-  setTimeout(() => { tempFiles.delete(name); fs.rm(file, { force: true }, () => {}); }, UPLOAD_TTL_MS).unref();
-
-  const proto = String(req.headers["x-forwarded-proto"] || req.protocol).split(",")[0];
-  const url = `${proto}://${req.headers.host}/api/video/files/${name}`;
   try {
-    const data = await callTool(kind === "video" ? "upload_video" : "upload_image", { url });
-    const assetId = data.assetId || data.asset_id || data.id;
-    if (!assetId) throw httpErr(502, "Artlist did not return an assetId: " + JSON.stringify(data).slice(0, 200));
+    let assetId;
+    try {
+      assetId = await presignedUpload(kind, file, mime, fileName, size);
+    } catch (e) {
+      // Fallback: let Artlist fetch the file from a temporary public link.
+      console.error("[video/upload] presigned upload failed, trying link upload:", e.message);
+      tempFiles.set(name, { file, mime });
+      setTimeout(() => { tempFiles.delete(name); fs.rm(file, { force: true }, () => {}); }, UPLOAD_TTL_MS).unref();
+      const proto = String(req.headers["x-forwarded-proto"] || req.protocol).split(",")[0];
+      const url = `${proto}://${req.headers.host}/api/video/files/${name}`;
+      const data = await callTool(UPLOAD_TOOL[kind], { [URL_FIELD[kind]]: url, fileName });
+      assetId = pickAssetId(data);
+      if (!assetId) throw httpErr(502, "Artlist did not return an assetId: " + JSON.stringify(data).slice(0, 200));
+    }
+    if (!tempFiles.has(name)) fs.rm(file, { force: true }, () => {});
     res.json({ assetId, kind });
   } catch (err) {
+    if (!tempFiles.has(name)) fs.rm(file, { force: true }, () => {});
     console.error("[video/upload]", err.message);
     res.status(err.status || 500).json({ error: err.message });
   }
@@ -554,6 +605,7 @@ router.post("/upload", async (req, res) => {
 router.post("/generate", async (req, res) => {
   const prompt = String(req.body?.prompt || "").trim();
   if (!prompt) return res.status(400).json({ error: "Prompt is required" });
+  if (prompt.length > OPTIONS.promptMax) return res.status(400).json({ error: `Prompt is too long (max ${OPTIONS.promptMax} characters)` });
   try {
     res.json(withProgress(await startGeneration(prompt, req.body?.settings, req.body?.reference)));
   } catch (err) {
