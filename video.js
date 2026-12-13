@@ -84,7 +84,10 @@ function progressPct(job) {
   return Math.min(Math.round((elapsed / (job.typicalSecs || 180)) * 95), 95);
 }
 const withProgress = (job) => ({ ...job, progress_pct: progressPct(job) });
-const GIVE_UP_AFTER_MS = 30 * 60 * 1000;
+const GIVE_UP_AFTER_MS = 2 * 60 * 60 * 1000; // stop checking a video after 2 hours
+const TIMEOUT_ERROR = "No result after 2 hours";
+const DONE_STATES = ["completed", "complete", "succeeded", "success", "successful", "done", "finished", "ready"];
+const FAILED_STATES = ["failed", "failure", "error", "errored", "cancelled", "canceled", "rejected"];
 const MAX_JOBS_KEPT = 200;
 
 function httpErr(status, message) {
@@ -277,6 +280,13 @@ const ready = (async () => {
   try {
     tokenState = (await store.getJSON("artlist-token")) || {};
     jobs = (await store.getJSON("jobs")) || [];
+    // Videos given up on only because no "done" reply was recognised in time
+    // get checked again (if started in the last 24 hours).
+    for (const j of jobs) {
+      if (j.status === "failed" && /^No result after/.test(j.error || "") && Date.now() - Date.parse(j.createdAt) < DAY) {
+        j.status = "pending"; j.error = null;
+      }
+    }
     console.log(`[video] storage: ${store.kind} · ${jobs.length} saved jobs · token ${currentRefreshToken() ? "present" : "MISSING"}`);
   } catch (e) {
     console.error("[video] ⚠ could not load saved data:", e.message);
@@ -329,25 +339,29 @@ async function startGeneration(prompt, rawSettings, reference) {
 
 async function refreshJob(job) {
   const data = await callTool("get_generation_status", { generationId: job.id });
-  const st = String(data.status || "").toLowerCase();
+  // The reply may nest its fields (e.g. under "generation" or "result").
+  const d = { ...(data.result || {}), ...(data.generation || {}), ...data };
+  const st = String(d.status || d.state || "").toLowerCase();
   job.updatedAt = new Date().toISOString();
+  // Keep the last raw reply (trimmed) so the exact format can be checked later.
+  job.lastCheck = { at: job.updatedAt, status: st, raw: JSON.stringify(data).slice(0, 800) };
 
-  if (st === "completed") {
-    // The completed status already carries the links:
-    // fileUrl = direct CDN MP4 (preferred), downloadUrl = MCP-proxied.
+  // fileUrl = direct CDN MP4 (preferred), downloadUrl = MCP-proxied.
+  const fileUrl = d.fileUrl || d.file_url || d.videoUrl || d.video_url || d.url || d.downloadUrl || d.download_url;
+  if (DONE_STATES.includes(st) || (fileUrl && !FAILED_STATES.includes(st))) {
     job.status = "completed";
     job.completedAt = job.completedAt || job.updatedAt;
-    job.videoUrl = data.fileUrl || data.videoUrl || data.downloadUrl || data.url || job.videoUrl;
-    job.downloadUrl = data.downloadUrl || job.downloadUrl;
+    job.videoUrl = fileUrl || job.videoUrl;
+    job.downloadUrl = d.downloadUrl || d.download_url || job.downloadUrl;
     job.error = null;
-  } else if (st === "failed" || st === "error" || st === "cancelled") {
+  } else if (FAILED_STATES.includes(st)) {
     job.status = "failed";
-    job.error = data.error || data.message || "Generation failed";
+    job.error = d.error || d.message || d.reason || "Generation failed";
   } else {
     job.stage = st || job.stage;
     if (Date.now() - Date.parse(job.createdAt) > GIVE_UP_AFTER_MS) {
       job.status = "failed";
-      job.error = "No result after 30 minutes";
+      job.error = TIMEOUT_ERROR;
     }
   }
   saveJobs();
