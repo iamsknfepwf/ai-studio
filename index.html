@@ -19,12 +19,13 @@
 html, body { height: 100%; background: var(--bg0); color: var(--fg); font-family: var(--font); font-size: 13px; }
 body { overflow: hidden; }
 a { color: inherit; }
+button { font-family: var(--font); }
 
 .shell { display: flex; height: 100vh; }
 
 /* ── Left panel ── */
 .panel {
-  width: 300px; flex-shrink: 0; display: flex; flex-direction: column;
+  width: 320px; flex-shrink: 0; display: flex; flex-direction: column;
   background: var(--bg1); border-right: 1px solid var(--border);
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
@@ -33,26 +34,19 @@ a { color: inherit; }
   display: flex; align-items: center; justify-content: center; font: 900 17px serif;
 }
 .brand h1 { font-size: 15px; font-weight: 600; }
-.panel-scroll { flex: 1; overflow-y: auto; padding: 6px 16px 16px; display: flex; flex-direction: column; gap: 16px; }
-.label { font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--fg3); margin-bottom: 6px; }
+.panel-scroll { flex: 1; overflow-y: auto; padding: 6px 16px 18px; display: flex; flex-direction: column; gap: 18px; scrollbar-width: thin; scrollbar-color: var(--border2) transparent; }
+.label { display: flex; align-items: center; justify-content: space-between; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--fg3); margin-bottom: 7px; }
+.label .val { font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.label .opt { letter-spacing: 0; text-transform: none; font-weight: 500; }
 
 .model {
   display: flex; align-items: center; gap: 8px; padding: 10px;
   background: var(--bg2); border: 1px solid var(--border2); border-radius: var(--r);
   font-size: 13px; font-weight: 500;
 }
-.model small { margin-left: auto; font-size: 10px; color: var(--fg3); font-weight: 500; }
-.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
-.chip { padding: 3px 7px; border-radius: 4px; font-size: 11px; background: var(--bg3); border: 1px solid var(--border); color: var(--fg2); }
-.cost { margin-top: 8px; font-size: 11px; color: var(--fg3); }
-.cost b { color: var(--accent); font-weight: 600; }
-.warn {
-  margin-top: 8px; padding: 8px 10px; border-radius: var(--r); font-size: 11px; line-height: 1.45;
-  background: #2a1a0a; border: 1px solid #7c4a12; color: #fbbf24;
-}
 
 .prompt {
-  width: 100%; min-height: 140px; resize: vertical; outline: none;
+  width: 100%; min-height: 110px; resize: vertical; outline: none;
   background: var(--bg2); border: 1px solid var(--border2); border-radius: var(--r);
   color: var(--fg); font: 13px/1.55 var(--font); padding: 10px 12px;
 }
@@ -60,8 +54,62 @@ a { color: inherit; }
 .prompt:focus { border-color: var(--accent2); }
 .hint { margin-top: 5px; font-size: 10px; color: var(--fg3); }
 
-.note { font-size: 10px; line-height: 1.5; color: var(--fg3); }
-.note a { color: var(--fg2); }
+/* Segmented buttons */
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+.seg button, .ratios button {
+  padding: 7px 4px; border-radius: var(--r); cursor: pointer;
+  background: var(--bg2); border: 1px solid var(--border); color: var(--fg2);
+  font-size: 12px; font-weight: 500; transition: border-color .13s, color .13s, background .13s;
+}
+.seg button:hover, .ratios button:hover { color: var(--fg); border-color: var(--border2); }
+.seg button.on, .ratios button.on { color: var(--fg); background: var(--bg3); border-color: var(--accent2); }
+
+/* Aspect ratio picker */
+.ratios { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.ratios button { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 2px 6px; font-size: 11px; }
+.ratio-box { height: 18px; display: flex; align-items: center; justify-content: center; }
+.ratio-box i { display: block; border: 1.5px solid currentColor; border-radius: 2px; }
+.ratio-box i.auto { width: 16px; height: 14px; border-style: dashed; }
+
+/* Duration slider */
+.slider { width: 100%; accent-color: var(--accent); cursor: pointer; }
+.slider-ends { display: flex; justify-content: space-between; font-size: 10px; color: var(--fg3); margin-top: 2px; }
+
+/* Toggle */
+.switch-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: var(--r); background: var(--bg2); border: 1px solid var(--border); cursor: pointer; }
+.switch-row span { font-size: 12px; color: var(--fg2); }
+.switch { position: relative; width: 34px; height: 18px; flex-shrink: 0; }
+.switch input { display: none; }
+.switch .track { position: absolute; inset: 0; border-radius: 99px; background: var(--bg4); transition: background .2s; }
+.switch .thumb-dot { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .2s; }
+.switch input:checked ~ .track { background: var(--accent2); }
+.switch input:checked ~ .thumb-dot { left: 18px; }
+
+/* References */
+.ref-tabs { margin-bottom: 8px; }
+.ref-tabs button { font-size: 11px; padding: 6px 2px; }
+.drop {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  min-height: 70px; padding: 10px; border-radius: var(--r); cursor: pointer; text-align: center;
+  border: 1px dashed var(--border2); background: var(--bg2); color: var(--fg3); font-size: 11px;
+  transition: border-color .13s, color .13s;
+}
+.drop:hover, .drop.over { border-color: var(--accent2); color: var(--fg2); }
+.drop input { display: none; }
+.drop b { color: var(--fg2); font-weight: 500; font-size: 12px; }
+.thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 7px; }
+.frames { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.frame-title { font-size: 10px; color: var(--fg3); margin-bottom: 4px; }
+.tile { position: relative; aspect-ratio: 1; border-radius: 5px; overflow: hidden; background: var(--bg3); border: 1px solid var(--border); }
+.tile.wide { aspect-ratio: 16 / 9; }
+.tile img, .tile video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile .x {
+  position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%; border: none; cursor: pointer;
+  background: rgba(0,0,0,.65); color: #fff; font-size: 12px; line-height: 18px; text-align: center;
+}
+.tile .state { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); font-size: 10px; color: #fff; text-align: center; padding: 4px; }
+.tile .state.err { background: rgba(127,29,29,.75); }
+.ref-note { margin-top: 6px; font-size: 10px; color: var(--fg3); }
 
 .gen-area { padding: 12px 16px; border-top: 1px solid var(--border); }
 .gen-btn {
@@ -72,7 +120,7 @@ a { color: inherit; }
 }
 .gen-btn:hover:not(:disabled) { background: var(--bg4); border-color: var(--accent2); }
 .gen-btn:disabled { opacity: .6; cursor: default; }
-.gen-btn .sub { font-size: 11px; color: var(--accent); }
+.estimate { margin-top: 7px; text-align: center; font-size: 10px; color: var(--fg3); }
 .spin { animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -86,7 +134,7 @@ a { color: inherit; }
 .summary { font-size: 11px; color: var(--fg3); }
 .content { flex: 1; overflow-y: auto; padding: 18px 20px 28px; }
 
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; align-items: start; }
 .empty {
   height: 60vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 10px; color: var(--fg3); text-align: center;
@@ -95,7 +143,7 @@ a { color: inherit; }
 
 .card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--r2); overflow: hidden; display: flex; flex-direction: column; }
 .card.failed { border-color: #7f1d1d; }
-.thumb { aspect-ratio: 9 / 16; position: relative; background: #000; overflow: hidden; }
+.thumb { aspect-ratio: 9 / 16; max-height: 70vh; position: relative; background: #000; overflow: hidden; }
 .thumb video { width: 100%; height: 100%; object-fit: contain; display: block; }
 .thumb.pending { background: var(--bg1); }
 .thumb.pending::before {
@@ -117,6 +165,8 @@ a { color: inherit; }
 
 .card-foot { padding: 9px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
 .card-prompt { font-size: 12px; color: var(--fg2); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.card-tags span { padding: 2px 6px; border-radius: 4px; font-size: 10px; background: var(--bg3); border: 1px solid var(--border); color: var(--fg3); }
 .card-meta { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--fg3); }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); flex-shrink: 0; }
 .dot.pending { animation: pulse 1.4s ease-in-out infinite; }
@@ -152,7 +202,7 @@ a { color: inherit; }
 .lock-err { font-size: 11px; color: var(--red); min-height: 14px; }
 
 /* ── Phone ── */
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   body { overflow: auto; }
   .shell { flex-direction: column; height: auto; }
   .panel { width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
@@ -180,15 +230,6 @@ a { color: inherit; }
           <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><polygon points="23,7 16,12 23,17 23,7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
           HappyWan
         </div>
-        <div class="chips">
-          <span class="chip">9:16</span>
-          <span class="chip">1080p</span>
-          <span class="chip">45 sec</span>
-          <span class="chip">Standard</span>
-          <span class="chip">Audio on</span>
-          <span class="chip">MP4</span>
-        </div>
-        <div class="cost">Each video takes about 3 minutes</div>
       </div>
 
       <div>
@@ -196,6 +237,43 @@ a { color: inherit; }
         <textarea class="prompt" id="prompt" placeholder="Describe your video: scene, motion, camera movement, atmosphere…"></textarea>
         <div class="hint">Ctrl + Enter to generate</div>
       </div>
+
+      <div>
+        <div class="label">Reference <span class="opt">optional</span></div>
+        <div class="seg ref-tabs" id="refTabs">
+          <button data-ref="none">None</button>
+          <button data-ref="images">Images</button>
+          <button data-ref="video">Video</button>
+          <button data-ref="frames">Frames</button>
+        </div>
+        <div id="refBody"></div>
+      </div>
+
+      <div>
+        <div class="label">Aspect ratio</div>
+        <div class="ratios" id="ratios"></div>
+      </div>
+
+      <div>
+        <div class="label">Duration <span class="val" id="durVal">5s</span></div>
+        <input type="range" class="slider" id="duration" min="2" max="45" step="1" value="5">
+        <div class="slider-ends"><span id="durMin">2s</span><span id="durMax">45s</span></div>
+      </div>
+
+      <div>
+        <div class="label">Resolution</div>
+        <div class="seg" id="resolution"></div>
+      </div>
+
+      <div>
+        <div class="label">Quality</div>
+        <div class="seg" id="quality"></div>
+      </div>
+
+      <label class="switch-row">
+        <span>Generate audio</span>
+        <span class="switch"><input type="checkbox" id="audio" checked><span class="track"></span><span class="thumb-dot"></span></span>
+      </label>
     </div>
 
     <div class="gen-area">
@@ -203,6 +281,7 @@ a { color: inherit; }
         <span id="genLabel">Generate video</span>
         <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color:var(--accent)"><polygon points="13,2 3,14 12,14 11,22 21,10 12,10 13,2"/></svg>
       </button>
+      <div class="estimate" id="estimate"></div>
     </div>
   </aside>
 
@@ -230,11 +309,19 @@ a { color: inherit; }
 </div>
 
 <script>
-// HappyWan via Artlist (see video.js). Every setting is fixed on the server.
-// The server keeps the job list and checks running jobs itself; this page shows
-// that list, opens a live SSE stream per running video, and re-reads the list
-// every 20s as a fallback.
+// HappyWan video generator (server side: video.js). The allowed values come
+// from the server (/status), which also re-checks every choice.
 const API = '/api/video';
+let OPTIONS = {
+  aspect_ratio: ['adaptive', '16:9', '9:16', '1:1', '3:4', '4:3', '21:9'],
+  duration: { min: 2, max: 45 },
+  resolution: ['480p', '720p', '1080p'],
+  arlist_model: ['standard', 'prime'],
+  references: { maxImages: 70, maxVideos: 1 },
+};
+let DEFAULTS = { aspect_ratio: 'adaptive', duration: 5, resolution: '720p', arlist_model: 'standard', generate_audio: true };
+const settings = { ...DEFAULTS };
+
 let jobs = [];
 const streams = {};
 let fallbackTimer = null;
@@ -250,12 +337,199 @@ function toast(msg) {
   $('toasts').appendChild(t);
   setTimeout(() => t.remove(), 3500);
 }
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const ratioLabel = (r) => (r === 'adaptive' ? 'Auto' : r);
+const ratioCss = (r) => (r && r !== 'adaptive' ? r.replace(':', ' / ') : null);
 
-// MCP has no real progress: estimate elapsed / 180s * 95, capped at 95 until done.
+// Rough time estimate (same rule as the server): ~3s of waiting per second
+// of video at 480p, ~4s at 720p/1080p, at least 45s.
+const typicalSecs = (s) => Math.max(45, Math.round(s.duration * ({ '480p': 3, '720p': 4, '1080p': 4 }[s.resolution] || 4)));
+function aboutTime(secs) {
+  return secs < 90 ? 'about 1 minute' : `about ${Math.round(secs / 60)} minutes`;
+}
+
+// ── Remember the last choices (this browser only) ──
+function saveChoices() { try { localStorage.setItem('hw-settings', JSON.stringify(settings)); } catch (e) {} }
+function loadChoices() {
+  try {
+    const s = JSON.parse(localStorage.getItem('hw-settings') || 'null');
+    if (!s) return;
+    if (OPTIONS.aspect_ratio.includes(s.aspect_ratio)) settings.aspect_ratio = s.aspect_ratio;
+    if (OPTIONS.resolution.includes(s.resolution)) settings.resolution = s.resolution;
+    if (OPTIONS.arlist_model.includes(s.arlist_model)) settings.arlist_model = s.arlist_model;
+    const d = Number(s.duration);
+    if (d >= OPTIONS.duration.min && d <= OPTIONS.duration.max) settings.duration = Math.round(d);
+    if (typeof s.generate_audio === 'boolean') settings.generate_audio = s.generate_audio;
+  } catch (e) {}
+}
+
+// ── Settings controls ──────────────────────
+function segButtons(el, values, current, label, onPick) {
+  el.innerHTML = values.map(v => `<button type="button" data-v="${esc(v)}" class="${v === current ? 'on' : ''}">${esc(label(v))}</button>`).join('');
+  el.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    el.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    onPick(b.dataset.v);
+  };
+}
+function ratioIcon(r) {
+  if (r === 'adaptive') return '<i class="auto"></i>';
+  const [w, h] = r.split(':').map(Number);
+  const k = 16 / Math.max(w, h);
+  return `<i style="width:${Math.round(w * k)}px;height:${Math.round(h * k)}px"></i>`;
+}
+function buildControls() {
+  const ratios = $('ratios');
+  ratios.innerHTML = OPTIONS.aspect_ratio.map(r =>
+    `<button type="button" data-v="${esc(r)}" class="${r === settings.aspect_ratio ? 'on' : ''}"><span class="ratio-box">${ratioIcon(r)}</span>${esc(ratioLabel(r))}</button>`).join('');
+  ratios.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    ratios.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    settings.aspect_ratio = b.dataset.v; changed();
+  };
+
+  const dur = $('duration');
+  dur.min = OPTIONS.duration.min; dur.max = OPTIONS.duration.max; dur.value = settings.duration;
+  $('durMin').textContent = OPTIONS.duration.min + 's';
+  $('durMax').textContent = OPTIONS.duration.max + 's';
+  dur.oninput = () => { settings.duration = Number(dur.value); changed(); };
+
+  segButtons($('resolution'), OPTIONS.resolution, settings.resolution, v => v, v => { settings.resolution = v; changed(); });
+  segButtons($('quality'), OPTIONS.arlist_model, settings.arlist_model, cap, v => { settings.arlist_model = v; changed(); });
+
+  $('audio').checked = settings.generate_audio;
+  $('audio').onchange = () => { settings.generate_audio = $('audio').checked; changed(); };
+  changed(false);
+}
+function changed(save = true) {
+  $('durVal').textContent = settings.duration + 's';
+  $('estimate').textContent = `Takes ${aboutTime(typicalSecs(settings))}`;
+  if (save) saveChoices();
+}
+
+// ── References ─────────────────────────────
+// Each file is uploaded as soon as it is picked; generate waits until all are ready.
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'];
+const LIMITS = { image: 20 * 1024 * 1024, video: 200 * 1024 * 1024 };
+let refType = 'none';
+const refs = { images: [], video: null, start: null, end: null };
+let refSeq = 0;
+
+function setRefType(t) {
+  refType = t;
+  $('refTabs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ref === t));
+  renderRefs();
+}
+$('refTabs').onclick = (e) => { const b = e.target.closest('button'); if (b) setRefType(b.dataset.ref); };
+
+function tile(item, slot, wide) {
+  if (!item) return '';
+  const media = item.kind === 'video'
+    ? `<video src="${esc(item.preview)}" muted playsinline></video>`
+    : `<img src="${esc(item.preview)}" alt="">`;
+  const state = item.status === 'uploading' ? '<div class="state">Uploading…</div>'
+              : item.status === 'error' ? `<div class="state err">${esc(item.error || 'Upload failed')}</div>` : '';
+  return `<div class="tile${wide ? ' wide' : ''}">${media}${state}<button type="button" class="x" title="Remove" onclick="removeRef('${slot}', ${item.n})">×</button></div>`;
+}
+function dropZone(slot, kind, multiple, title, sub) {
+  const accept = (kind === 'video' ? VIDEO_TYPES : IMAGE_TYPES).join(',');
+  return `<label class="drop" data-slot="${slot}" data-kind="${kind}">
+    <input type="file" accept="${accept}" ${multiple ? 'multiple' : ''} onchange="pickFiles(this.files, '${slot}', '${kind}'); this.value=''">
+    <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17,8 12,3 7,8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    <b>${title}</b><span>${sub}</span></label>`;
+}
+function renderRefs() {
+  const body = $('refBody');
+  if (refType === 'images') {
+    const n = refs.images.length, max = OPTIONS.references.maxImages;
+    body.innerHTML = (n < max ? dropZone('images', 'image', true, 'Add images', 'Click or drop · JPG, PNG, WebP') : '')
+      + (n ? `<div class="thumbs">${refs.images.map(i => tile(i, 'images')).join('')}</div>` : '')
+      + `<div class="ref-note">${n} of ${max} images · one image is used as the first frame</div>`;
+  } else if (refType === 'video') {
+    body.innerHTML = refs.video ? tile(refs.video, 'video', true)
+      : dropZone('video', 'video', false, 'Add a video', 'Click or drop · MP4, MOV, WebM');
+  } else if (refType === 'frames') {
+    const slot = (key, title) => `<div><div class="frame-title">${title}</div>${refs[key] ? tile(refs[key], key) : dropZone(key, 'image', false, 'Add', 'image')}</div>`;
+    body.innerHTML = `<div class="frames">${slot('start', 'Start frame')}${slot('end', 'End frame (optional)')}</div>`;
+  } else {
+    body.innerHTML = '';
+  }
+  body.querySelectorAll('.drop').forEach(z => {
+    z.ondragover = (e) => { e.preventDefault(); z.classList.add('over'); };
+    z.ondragleave = () => z.classList.remove('over');
+    z.ondrop = (e) => { e.preventDefault(); z.classList.remove('over'); pickFiles(e.dataTransfer.files, z.dataset.slot, z.dataset.kind); };
+  });
+}
+
+function pickFiles(fileList, slot, kind) {
+  const types = kind === 'video' ? VIDEO_TYPES : IMAGE_TYPES;
+  let files = [...fileList].filter(f => {
+    if (!types.includes(f.type)) { toast(kind === 'video' ? 'Use an MP4, MOV or WebM video' : 'Use a JPG, PNG, WebP or GIF image'); return false; }
+    if (f.size > LIMITS[kind]) { toast(kind === 'video' ? 'That video is too large (max 200 MB)' : 'That image is too large (max 20 MB)'); return false; }
+    return true;
+  });
+  if (slot === 'images') files = files.slice(0, OPTIONS.references.maxImages - refs.images.length);
+  else files = files.slice(0, 1);
+  for (const f of files) {
+    const item = { n: ++refSeq, kind, name: f.name, preview: URL.createObjectURL(f), status: 'uploading', assetId: null };
+    if (slot === 'images') refs.images.push(item); else refs[slot] = item;
+    uploadRef(item, f);
+  }
+  renderRefs();
+}
+
+async function uploadRef(item, file) {
+  try {
+    const r = await fetch(`${API}/upload?kind=${item.kind}`, { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401) { showLock(); throw new Error('Enter the password first'); }
+    if (!r.ok || !d.assetId) throw new Error(d.error || `Upload failed (HTTP ${r.status})`);
+    item.assetId = d.assetId; item.status = 'ready';
+  } catch (e) {
+    console.error('Upload failed:', e.message);
+    item.status = 'error';
+    item.error = /large|Use an?/.test(e.message) ? e.message : 'Upload failed';
+  }
+  renderRefs();
+}
+
+function removeRef(slot, n) {
+  if (slot === 'images') refs.images = refs.images.filter(i => i.n !== n);
+  else refs[slot] = null;
+  renderRefs();
+}
+
+// What gets sent for the chosen reference (or an error message to show).
+function referencePayload() {
+  const busy = (items) => items.some(i => i && i.status === 'uploading');
+  if (refType === 'images') {
+    if (busy(refs.images)) return { wait: 'Wait for the images to finish uploading' };
+    const ids = refs.images.filter(i => i.status === 'ready').map(i => i.assetId);
+    if (!ids.length) return { wait: 'Add at least one image, or choose None' };
+    return { ref: { type: 'images', assetIds: ids } };
+  }
+  if (refType === 'video') {
+    if (busy([refs.video])) return { wait: 'Wait for the video to finish uploading' };
+    if (!refs.video || refs.video.status !== 'ready') return { wait: 'Add a video, or choose None' };
+    return { ref: { type: 'video', videoAssetIds: [refs.video.assetId] } };
+  }
+  if (refType === 'frames') {
+    if (busy([refs.start, refs.end])) return { wait: 'Wait for the frames to finish uploading' };
+    if (!refs.start || refs.start.status !== 'ready') return { wait: 'Add a start frame, or choose None' };
+    const ref = { type: 'frames', startFrameAssetId: refs.start.assetId };
+    if (refs.end && refs.end.status === 'ready') ref.endFrameAssetId = refs.end.assetId;
+    return { ref };
+  }
+  return { ref: null };
+}
+
+// ── Progress helpers ───────────────────────
 function pct(job) {
   if (job.status === 'completed') return 100;
   if (typeof job.progress_pct === 'number') return job.progress_pct;
-  return Math.min(Math.round((Date.now() - Date.parse(job.createdAt)) / 1000 / 180 * 95), 95);
+  const avg = job.typicalSecs || 180;
+  return Math.min(Math.round((Date.now() - Date.parse(job.createdAt)) / 1000 / avg * 95), 95);
 }
 function elapsed(iso) {
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
@@ -271,20 +545,36 @@ function ago(iso) {
 const downloadUrl = (job) => `${API}/jobs/${encodeURIComponent(job.id)}/download`;
 
 // ── Render ─────────────────────────────────
+function tags(job) {
+  const s = job.settings;
+  if (!s) return '';
+  const t = [ratioLabel(s.aspect_ratio), `${s.duration}s`, s.resolution, cap(s.arlist_model || 'standard')];
+  if (s.generate_audio === 'false') t.push('No audio');
+  if (job.reference) {
+    const r = job.reference;
+    t.push(r.type === 'images' ? `${r.count} image${r.count > 1 ? 's' : ''}` : r.type === 'video' ? 'Video ref' : 'Frames');
+  }
+  return `<div class="card-tags">${t.map(x => `<span>${esc(x)}</span>`).join('')}</div>`;
+}
+
 function card(job) {
   const id = esc(job.id);
+  const ar = ratioCss(job.settings?.aspect_ratio);
+  const arStyle = ar ? ` style="aspect-ratio:${ar}"` : '';
   let thumb, meta;
   if (job.status === 'completed') {
-    thumb = `<div class="thumb"><video src="${esc(job.videoUrl || downloadUrl(job))}" controls playsinline preload="metadata"></video></div>`;
+    // "Auto" videos take the real shape of the video once it loads.
+    thumb = `<div class="thumb"${arStyle}><video src="${esc(job.videoUrl || downloadUrl(job))}" controls playsinline preload="metadata"
+               onloadedmetadata="if(this.videoWidth)this.parentElement.style.aspectRatio=this.videoWidth+' / '+this.videoHeight"></video></div>`;
     meta = `<span class="dot completed"></span>Done · ${esc(ago(job.completedAt || job.updatedAt))}
             <a class="dl" href="${esc(downloadUrl(job))}" target="_blank" rel="noopener" title="Download MP4">
               <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>MP4</a>`;
   } else if (job.status === 'failed') {
-    thumb = `<div class="thumb failed"><div class="center"><div class="err">This video couldn't be made.<br>Please try again.</div></div></div>`;
+    thumb = `<div class="thumb failed"${arStyle}><div class="center"><div class="err">This video couldn't be made.<br>Please try again.</div></div></div>`;
     meta = `<span class="dot failed"></span>Failed · ${esc(ago(job.updatedAt || job.createdAt))}`;
   } else {
     const p = pct(job);
-    thumb = `<div class="thumb pending"><div class="center">
+    thumb = `<div class="thumb pending"${arStyle}><div class="center">
                <div class="pct" data-pct>${p}%</div>
                <div class="bar"><i data-bar style="width:${p}%"></i></div>
                <div class="elapsed" data-elapsed>${elapsed(job.createdAt)}</div>
@@ -295,6 +585,7 @@ function card(job) {
     ${thumb}
     <div class="card-foot">
       <div class="card-prompt" title="${esc(job.prompt)}">${esc(job.prompt)}</div>
+      ${tags(job)}
       <div class="card-meta">${meta}</div>
     </div>
   </div>`;
@@ -330,7 +621,6 @@ function render() {
   }
 }
 
-// ── Tracking ───────────────────────────────
 // ── Password lock ──────────────────────────
 function showLock() {
   $('lock').classList.add('show');
@@ -354,6 +644,7 @@ async function unlock(e) {
   }
 }
 
+// ── Tracking ───────────────────────────────
 async function loadJobs() {
   try {
     const r = await fetch(`${API}/jobs`);
@@ -410,6 +701,8 @@ setInterval(() => { if (jobs.some(j => j.status === 'pending')) render(); }, 100
 async function generate() {
   const prompt = $('prompt').value.trim();
   if (!prompt) { toast('Write a prompt first'); $('prompt').focus(); return; }
+  const refCheck = referencePayload();
+  if (refCheck.wait) { toast(refCheck.wait); return; }
   if (starting) return;
   starting = true;
   const btn = $('genBtn');
@@ -419,7 +712,7 @@ async function generate() {
     const r = await fetch(`${API}/generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify({ prompt, settings, reference: refCheck.ref }),
     });
     const job = await r.json().catch(() => ({}));
     if (r.status === 401) { showLock(); throw new Error('Enter the password first'); }
@@ -427,7 +720,7 @@ async function generate() {
     jobs = [job, ...jobs.filter(j => j.id !== job.id)];
     render();
     track();
-    toast('Video started. Usually ready in about 3 minutes.');
+    toast(`Video started. Usually ready in ${aboutTime(job.typicalSecs || typicalSecs(settings))}.`);
   } catch (e) {
     console.error('Could not start video:', e.message);
     toast(e.message === 'Enter the password first' ? e.message : 'Something went wrong. Please try again in a moment.');
@@ -443,16 +736,24 @@ $('prompt').addEventListener('keydown', (e) => {
 });
 
 // ── Init ───────────────────────────────────
+function initControls() {
+  Object.assign(settings, DEFAULTS);
+  loadChoices();
+  buildControls();
+  setRefType('none');
+}
+initControls();
+render();
 (async () => {
   try {
     const r = await fetch(`${API}/status`);
     if (!r.ok) return;
     const s = await r.json();
+    if (s.options) { OPTIONS = { ...OPTIONS, ...s.options }; DEFAULTS = { ...DEFAULTS, ...s.defaults }; initControls(); }
     if (s.auth_required && !s.authed) { showLock(); return; }
   } catch (e) {}
   loadJobs();
 })();
-render();
 </script>
 </body>
 </html>

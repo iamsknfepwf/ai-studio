@@ -1,9 +1,12 @@
 // ── HappyWan video generation (Alibaba) via Artlist MCP ───────────────────
-// Fixed settings: 9:16 | 1080p | 45s | Standard | audio on — 23,175 credits each.
-// Text-to-video only (no image/video references).
-// Flow: refresh token → access token → MCP session → generate_video
-//       (auto-confirm cost) → poll get_generation_status (fileUrl when done).
+// User-chosen settings (aspect ratio, duration, resolution, quality, audio)
+// and optional references (images, a video, or start + end frames).
+// Flow: refresh token → access token → MCP session → [upload_image/video]
+//       → generate_video (auto-confirm cost) → poll get_generation_status.
 const crypto = require("crypto");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const express = require("express");
 const store = require("./store"); // Upstash Redis on Render, local files otherwise
 
@@ -13,24 +16,72 @@ const CLIENT_ID = "https://vscode.dev/oauth/client-metadata.json";
 
 const MODEL_NAME = "HappyWan";
 const MODEL_GROUP_ID = 705;
-const FIXED_SETTINGS = {
-  aspect_ratio: "9:16",
-  duration: 45,
-  resolution: "1080p",
-  arlist_model: "standard", // spelled this way in the Artlist API
-  generate_audio: "true",
+
+// Every setting HappyWan supports (from the integration spec).
+const OPTIONS = {
+  aspect_ratio: ["adaptive", "16:9", "9:16", "1:1", "3:4", "4:3", "21:9"],
+  duration: { min: 2, max: 45 },
+  resolution: ["480p", "720p", "1080p"],
+  arlist_model: ["standard", "prime"], // spelled this way in the Artlist API
+  generate_audio: [true, false],
+  references: { maxImages: 70, maxVideos: 1 },
 };
-const COST_CREDITS = 23175;
+const DEFAULTS = { aspect_ratio: "adaptive", duration: 5, resolution: "720p", arlist_model: "standard", generate_audio: true };
 const POLL_EVERY_MS = 5000;
-const TYPICAL_SECS = 180; // HappyWan 1080p 45s usually takes ~180s
+
+// Checks the user's choices; anything invalid falls back to the default.
+function cleanSettings(s = {}) {
+  const pick = (key) => (OPTIONS[key].includes(s[key]) ? s[key] : DEFAULTS[key]);
+  let duration = Math.round(Number(s.duration));
+  if (!Number.isFinite(duration)) duration = DEFAULTS.duration;
+  duration = Math.min(OPTIONS.duration.max, Math.max(OPTIONS.duration.min, duration));
+  return {
+    aspect_ratio: pick("aspect_ratio"),
+    duration,
+    resolution: pick("resolution"),
+    arlist_model: pick("arlist_model"),
+    generate_audio: s.generate_audio === false || s.generate_audio === "false" ? "false" : "true",
+  };
+}
+
+// Builds the "input" field from the chosen reference (or null for text-only).
+const ASSET_ID = /^[A-Za-z0-9_-]{6,100}$/;
+function buildInput(ref = {}) {
+  const ids = (list) => (Array.isArray(list) ? list : []).filter((x) => ASSET_ID.test(String(x)));
+  switch (ref.type) {
+    case "images": {
+      const a = ids(ref.assetIds).slice(0, OPTIONS.references.maxImages);
+      if (!a.length) throw httpErr(400, "Add at least one reference image");
+      return a.length === 1 ? { assetId: a[0] } : { assetIds: a };
+    }
+    case "video": {
+      const v = ids(ref.videoAssetIds).slice(0, OPTIONS.references.maxVideos);
+      if (!v.length) throw httpErr(400, "Add a reference video");
+      return { videoAssetIds: v };
+    }
+    case "frames": {
+      const start = ASSET_ID.test(String(ref.startFrameAssetId)) ? ref.startFrameAssetId : null;
+      const end = ASSET_ID.test(String(ref.endFrameAssetId)) ? ref.endFrameAssetId : null;
+      if (!start) throw httpErr(400, "Add a start frame");
+      return end ? { startFrameAssetId: start, endFrameAssetId: end } : { assetId: start };
+    }
+    default:
+      return null;
+  }
+}
 
 // MCP has no real progress, so estimate it like the Artlist UI does:
-// elapsed / 180s * 95, capped at 95 until the job is actually done.
+// elapsed / typical time * 95, capped at 95 until the job is actually done.
+// Typical times from the spec: 480p 30s ≈ 90s, 720p 30s ≈ 120s, 1080p 45s ≈ 180s
+// → about 3, 4 and 4 seconds of waiting per second of video (at least 45s).
+const SECS_PER_VIDEO_SEC = { "480p": 3, "720p": 4, "1080p": 4 };
+const typicalSecs = (s) => Math.max(45, Math.round((s?.duration || 45) * (SECS_PER_VIDEO_SEC[s?.resolution] || 4)));
+
 function progressPct(job) {
   if (job.status === "completed") return 100;
   if (job.status === "failed") return 0;
   const elapsed = (Date.now() - Date.parse(job.createdAt)) / 1000;
-  return Math.min(Math.round((elapsed / TYPICAL_SECS) * 95), 95);
+  return Math.min(Math.round((elapsed / (job.typicalSecs || 180)) * 95), 95);
 }
 const withProgress = (job) => ({ ...job, progress_pct: progressPct(job) });
 const GIVE_UP_AFTER_MS = 30 * 60 * 1000;
@@ -234,8 +285,12 @@ async function dailyCheckIn() {
 ready.then(dailyCheckIn);
 setInterval(dailyCheckIn, 6 * 60 * 60 * 1000).unref();
 
-async function startGeneration(prompt) {
-  const args = { modelGroupId: MODEL_GROUP_ID, prompt, settings: { ...FIXED_SETTINGS } };
+async function startGeneration(prompt, rawSettings, reference) {
+  const settings = cleanSettings(rawSettings);
+  const input = buildInput(reference);
+  const args = { modelGroupId: MODEL_GROUP_ID, prompt, settings };
+  if (input) args.input = input;
+
   let data = await callTool("generate_video", args);
   if (data.status === "confirmation_required") {
     data = await callTool("generate_video", { ...args, confirmCost: true });
@@ -246,6 +301,10 @@ async function startGeneration(prompt) {
   const now = new Date().toISOString();
   const job = {
     id: generationId, prompt, status: "pending", stage: data.status || "queued",
+    settings,
+    reference: input ? { type: reference.type, count: Object.values(input).flat().length } : null,
+    price: typeof data.price === "number" ? data.price : null, // credits charged (kept for records, not shown)
+    typicalSecs: typicalSecs(settings),
     createdAt: now, updatedAt: now, completedAt: null,
     videoUrl: null, downloadUrl: null, error: null,
   };
@@ -327,9 +386,31 @@ router.get("/status", (req, res) => {
     auth_required: !!password(),
     authed: isAuthed(req),
     model: MODEL_NAME,
-    settings: FIXED_SETTINGS,
-    cost: COST_CREDITS,
+    options: OPTIONS,
+    defaults: DEFAULTS,
   });
+});
+
+// ── Temporary public links for reference uploads ───────────
+// Artlist's upload_image / upload_video take a URL, not a file. So the file
+// is saved briefly on this server under a random, unguessable name, Artlist
+// fetches it from here, and it is deleted after 15 minutes. These links must
+// work without the password, because Artlist's servers fetch them.
+const UPLOAD_DIR = path.join(os.tmpdir(), "ai-studio-uploads");
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const UPLOAD_TTL_MS = 15 * 60 * 1000;
+const UPLOAD_TYPES = {
+  image: { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" },
+  video: { "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" },
+};
+const UPLOAD_LIMIT = { image: 20 * 1024 * 1024, video: 200 * 1024 * 1024 };
+const tempFiles = new Map(); // name -> { file, mime }
+
+router.get("/files/:name", (req, res) => {
+  const f = tempFiles.get(req.params.name);
+  if (!f) return res.status(404).end();
+  res.set("Content-Type", f.mime);
+  res.sendFile(f.file);
 });
 
 router.post("/login", (req, res) => {
@@ -349,11 +430,61 @@ router.use((req, res, next) => {
   res.status(401).json({ error: "Password required", auth_required: true });
 });
 
+// Upload one reference file (raw body, Content-Type = the file's type).
+//   POST /upload?kind=image|video   →   { assetId }
+router.post("/upload", async (req, res) => {
+  const kind = req.query.kind === "video" ? "video" : "image";
+  const mime = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+  const ext = UPLOAD_TYPES[kind][mime];
+  if (!ext) {
+    return res.status(415).json({ error: kind === "video" ? "Use an MP4, MOV or WebM video" : "Use a JPG, PNG, WebP or GIF image" });
+  }
+  const name = crypto.randomBytes(16).toString("hex") + "." + ext;
+  const file = path.join(UPLOAD_DIR, name);
+
+  // Save the upload to disk, stopping if it is too big.
+  try {
+    await new Promise((resolve, reject) => {
+      let size = 0;
+      const out = fs.createWriteStream(file);
+      req.on("data", (chunk) => {
+        size += chunk.length;
+        if (size > UPLOAD_LIMIT[kind]) {
+          req.unpipe(out); out.destroy();
+          reject(httpErr(413, kind === "video" ? "Video is too large (max 200 MB)" : "Image is too large (max 20 MB)"));
+        }
+      });
+      req.on("error", reject);
+      out.on("error", reject);
+      out.on("finish", resolve);
+      req.pipe(out);
+    });
+  } catch (err) {
+    fs.rm(file, { force: true }, () => {});
+    return res.status(err.status || 500).json({ error: err.message });
+  }
+
+  tempFiles.set(name, { file, mime });
+  setTimeout(() => { tempFiles.delete(name); fs.rm(file, { force: true }, () => {}); }, UPLOAD_TTL_MS).unref();
+
+  const proto = String(req.headers["x-forwarded-proto"] || req.protocol).split(",")[0];
+  const url = `${proto}://${req.headers.host}/api/video/files/${name}`;
+  try {
+    const data = await callTool(kind === "video" ? "upload_video" : "upload_image", { url });
+    const assetId = data.assetId || data.asset_id || data.id;
+    if (!assetId) throw httpErr(502, "Artlist did not return an assetId: " + JSON.stringify(data).slice(0, 200));
+    res.json({ assetId, kind });
+  } catch (err) {
+    console.error("[video/upload]", err.message);
+    res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
 router.post("/generate", async (req, res) => {
   const prompt = String(req.body?.prompt || "").trim();
   if (!prompt) return res.status(400).json({ error: "Prompt is required" });
   try {
-    res.json(withProgress(await startGeneration(prompt)));
+    res.json(withProgress(await startGeneration(prompt, req.body?.settings, req.body?.reference)));
   } catch (err) {
     console.error("[video/generate]", err.message);
     res.status(err.status || 500).json({ error: err.message });
@@ -416,4 +547,4 @@ router.get("/jobs/:id/download", async (req, res) => {
   }
 });
 
-module.exports = { router, FIXED_SETTINGS, COST_CREDITS };
+module.exports = { router, OPTIONS, DEFAULTS, cleanSettings, buildInput, typicalSecs };
