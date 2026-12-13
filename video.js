@@ -1,7 +1,8 @@
-// ── HappyWan video generation (Alibaba) via Artlist MCP ───────────────────
-// User-chosen settings (aspect ratio, duration, resolution, quality, audio)
-// and optional references (images, a video, or start + end frames).
-// Flow: refresh token → access token → MCP session → [upload_image/video]
+// ── Video generation (HappyWan, Seedance 2.5) via Artlist MCP ─────────────
+// Each model's settings and reference support come from Artlist's own
+// get_model_config (the integration spec files had wrong details), so the
+// page shows exactly what the chosen model accepts.
+// Flow: refresh token → access token → MCP session → [upload_*/confirm_upload]
 //       → generate_video (auto-confirm cost) → poll get_generation_status.
 const crypto = require("crypto");
 const fs = require("fs");
@@ -14,58 +15,109 @@ const AUTH_URL = "https://auth.artlist.io/oauth/token";
 const MCP_URL = "https://mcp.artlist.io/mcp";
 const CLIENT_ID = "https://vscode.dev/oauth/client-metadata.json";
 
-const MODEL_NAME = "HappyWan";
-const MODEL_GROUP_ID = 705;
-
-// Every setting HappyWan supports (from the integration spec).
-const OPTIONS = {
-  aspect_ratio: ["adaptive", "16:9", "9:16", "1:1", "3:4", "4:3", "21:9"],
-  duration: { min: 2, max: 45 },
-  resolution: ["480p", "720p", "1080p"],
-  arlist_model: ["standard", "prime"], // spelled this way in the Artlist API
-  generate_audio: [true, false],
-  // Images, videos and audio files can be mixed in one list (Artlist's
-  // get_model_config: image_urls / video_urls / audio_urls); start + end
-  // frames are a separate mode (frameInput, end frame needs a start frame).
-  references: { max: 70, kinds: ["image", "video", "audio"] },
-  promptMax: 20000,
-};
-const DEFAULTS = { aspect_ratio: "adaptive", duration: 5, resolution: "720p", arlist_model: "standard", generate_audio: true };
+// The models offered in the dropdown. Settings are NOT listed here: they are
+// read from Artlist (get_model_config) for each model. secsPerSec only feeds
+// the progress estimate (seconds of waiting per second of video), from the
+// typical times in each spec:
+//   HappyWan:     480p 30s ≈ 90s · 720p 30s ≈ 120s · 1080p 45s ≈ 180s
+//   Seedance 2.5: 480p 10s ≈ 60s · 480p 30s ≈ 150s · 1080p 30s ≈ 200s
+const MODELS = [
+  { key: "happywan", name: "HappyWan", groupId: 705, secsPerSec: { "480p": 3, "720p": 4, "1080p": 4 } },
+  { key: "seedance", name: "Seedance 2.5", groupId: 515, secsPerSec: { "480p": 5.5, "720p": 6, "1080p": 6.7, "4K": 8, "4k": 8 } },
+];
+const modelByKey = (key) => MODELS.find((m) => m.key === key) || MODELS[0];
 const POLL_EVERY_MS = 5000;
 
-// Checks the user's choices; anything invalid falls back to the default.
-function cleanSettings(s = {}) {
-  const pick = (key) => (OPTIONS[key].includes(s[key]) ? s[key] : DEFAULTS[key]);
-  let duration = Math.round(Number(s.duration));
-  if (!Number.isFinite(duration)) duration = DEFAULTS.duration;
-  duration = Math.min(OPTIONS.duration.max, Math.max(OPTIONS.duration.min, duration));
+// ── Model settings from Artlist ────────────────────────────
+// Raw get_model_config → { settings: [{ key, type, options, default }],
+//   refs: { image, video, audio, frames, endFrame, max }, promptMax }
+function normalizeConfig(raw) {
+  const settings = [];
+  let promptMax = 20000;
+  for (const s of raw.settings || []) {
+    if (s.key === "prompt") { if (s.max) promptMax = s.max; continue; }
+    if (/_upload$/.test(s.type || "")) continue;              // media inputs go through `input`
+    if (!Array.isArray(s.options) || !s.options.length) continue; // only choice settings
+    const options = s.options.map((o) => ({ value: o.value, label: o.label ?? String(o.value) }));
+    const def = (s.options.find((o) => o.isDefault) || s.options[0]).value;
+    settings.push({ key: s.key, type: s.type === "toggle" ? "toggle" : "select", options, default: def });
+  }
   return {
-    aspect_ratio: pick("aspect_ratio"),
-    duration,
-    resolution: pick("resolution"),
-    arlist_model: pick("arlist_model"),
-    generate_audio: s.generate_audio === false || s.generate_audio === "false" ? "false" : "true",
+    settings,
+    promptMax,
+    refs: {
+      image: !!raw.referenceInput,
+      video: !!raw.videoReferenceInput,
+      audio: !!raw.audioReferenceInput,
+      frames: !!raw.frameInput,
+      endFrame: !!raw.frameInput?.hasEndFrame,
+      max: raw.referenceInput?.maxReferences || 70,
+    },
   };
 }
 
+// Cached in memory for 6 hours and in Upstash, so a restart doesn't need Artlist.
+const CONFIG_TTL_MS = 6 * 60 * 60 * 1000;
+const configCache = new Map(); // key -> { cfg, at }
+async function getModelConfig(model) {
+  const hit = configCache.get(model.key);
+  if (hit && Date.now() - hit.at < CONFIG_TTL_MS) return hit.cfg;
+  let saved = null;
+  try { saved = await store.getJSON(`model-config:${model.groupId}`); } catch {}
+  if (saved?.cfg && Date.now() - saved.at < CONFIG_TTL_MS) {
+    configCache.set(model.key, saved);
+    return saved.cfg;
+  }
+  try {
+    const raw = await callTool("get_model_config", { modelGroupId: model.groupId });
+    const entry = { cfg: normalizeConfig(raw), at: Date.now() };
+    configCache.set(model.key, entry);
+    store.setJSON(`model-config:${model.groupId}`, entry).catch(() => {});
+    return entry.cfg;
+  } catch (e) {
+    const stale = hit || saved;
+    if (stale?.cfg) return stale.cfg; // Artlist unreachable: use the last known settings
+    throw e;
+  }
+}
+
+// Checks the user's choices against the model's options; anything not
+// allowed falls back to that setting's default.
+function cleanSettings(cfg, s = {}) {
+  const out = {};
+  for (const set of cfg.settings) {
+    const match = set.options.find((o) => String(o.value) === String(s[set.key]));
+    out[set.key] = match ? match.value : set.default;
+  }
+  return out;
+}
+
 // Builds generate_video's "input" from the chosen reference (null = text only).
-// Format per Artlist's tool schema (the integration spec had it wrong):
+// Format per Artlist's tool schema (the integration spec files had it wrong):
 //   one reference  → { assetId }
 //   several        → [{ assetId }, { assetId }, ...]   (images/videos/audio mixed)
 //   frames         → { startFrame: { assetId }, endFrame?: { assetId } }
 const ASSET_ID = /^[A-Za-z0-9_.:-]{6,200}$/;
 const okId = (x) => typeof x === "string" && ASSET_ID.test(x);
-function buildInput(ref = {}) {
+const KIND_WORD = { image: "image", video: "video", audio: "audio" };
+function buildInput(cfg, ref = {}) {
   if (ref.type === "refs") {
-    const ids = (Array.isArray(ref.items) ? ref.items : []).map((i) => i && i.assetId).filter(okId)
-      .slice(0, OPTIONS.references.max);
+    const items = (Array.isArray(ref.items) ? ref.items : []).filter((i) => i && okId(i.assetId));
+    for (const i of items) {
+      if (!cfg.refs[i.kind]) throw httpErr(400, `This model doesn't take ${KIND_WORD[i.kind] || "these"} references`);
+    }
+    const ids = items.map((i) => i.assetId).slice(0, cfg.refs.max);
     if (!ids.length) throw httpErr(400, "Add at least one reference");
     return ids.length === 1 ? { assetId: ids[0] } : ids.map((assetId) => ({ assetId }));
   }
   if (ref.type === "frames") {
+    if (!cfg.refs.frames) throw httpErr(400, "This model doesn't take start/end frames");
     if (!okId(ref.startFrameAssetId)) throw httpErr(400, "Add a start frame");
     const input = { startFrame: { assetId: ref.startFrameAssetId } };
-    if (okId(ref.endFrameAssetId)) input.endFrame = { assetId: ref.endFrameAssetId };
+    if (okId(ref.endFrameAssetId)) {
+      if (!cfg.refs.endFrame) throw httpErr(400, "This model doesn't take an end frame");
+      input.endFrame = { assetId: ref.endFrameAssetId };
+    }
     return input;
   }
   return null;
@@ -84,10 +136,8 @@ function referenceSummary(ref) {
 
 // MCP has no real progress, so estimate it like the Artlist UI does:
 // elapsed / typical time * 95, capped at 95 until the job is actually done.
-// Typical times from the spec: 480p 30s ≈ 90s, 720p 30s ≈ 120s, 1080p 45s ≈ 180s
-// → about 3, 4 and 4 seconds of waiting per second of video (at least 45s).
-const SECS_PER_VIDEO_SEC = { "480p": 3, "720p": 4, "1080p": 4 };
-const typicalSecs = (s) => Math.max(45, Math.round((s?.duration || 45) * (SECS_PER_VIDEO_SEC[s?.resolution] || 4)));
+const typicalSecs = (model, s) =>
+  Math.max(45, Math.round((Number(s?.duration) || 10) * (model.secsPerSec[s?.resolution] || 5)));
 
 function progressPct(job) {
   if (job.status === "completed") return 100;
@@ -337,10 +387,13 @@ async function dailyCheckIn() {
 ready.then(dailyCheckIn);
 setInterval(dailyCheckIn, 6 * 60 * 60 * 1000).unref();
 
-async function startGeneration(prompt, rawSettings, reference) {
-  const settings = cleanSettings(rawSettings);
-  const input = buildInput(reference);
-  const args = { modelGroupId: MODEL_GROUP_ID, prompt, settings };
+async function startGeneration(modelKey, prompt, rawSettings, reference) {
+  const model = modelByKey(modelKey);
+  const cfg = await getModelConfig(model);
+  if (prompt.length > cfg.promptMax) throw httpErr(400, `Prompt is too long (max ${cfg.promptMax} characters)`);
+  const settings = cleanSettings(cfg, rawSettings);
+  const input = buildInput(cfg, reference);
+  const args = { modelGroupId: model.groupId, prompt, settings };
   if (input) args.input = input;
 
   let data = await callTool("generate_video", args);
@@ -353,10 +406,11 @@ async function startGeneration(prompt, rawSettings, reference) {
   const now = new Date().toISOString();
   const job = {
     id: generationId, prompt, status: "pending", stage: data.status || "queued",
+    model: model.key, modelName: model.name,
     settings,
     reference: input ? referenceSummary(reference) : null,
     price: typeof data.price === "number" ? data.price : null, // credits charged (kept for records, not shown)
-    typicalSecs: typicalSecs(settings),
+    typicalSecs: typicalSecs(model, settings),
     createdAt: now, updatedAt: now, completedAt: null,
     videoUrl: null, downloadUrl: null, error: null,
   };
@@ -453,9 +507,7 @@ router.get("/status", (req, res) => {
     login_problem: loginProblem,
     auth_required: !!password(),
     authed: isAuthed(req),
-    model: MODEL_NAME,
-    options: OPTIONS,
-    defaults: DEFAULTS,
+    models: MODELS.map((m) => ({ key: m.key, name: m.name })),
   });
 });
 
@@ -541,8 +593,21 @@ router.get("/tools", async (req, res) => {
 
 // For the site owner: HappyWan's real settings and reference limits from Artlist.
 router.get("/model-config", async (req, res) => {
-  try { res.json(await callTool("get_model_config", { modelGroupId: MODEL_GROUP_ID })); }
+  try { res.json(await callTool("get_model_config", { modelGroupId: modelByKey(req.query.model).groupId })); }
   catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+
+// Every model with the settings and references it supports (what the page builds its controls from).
+router.get("/models", async (req, res) => {
+  try {
+    const list = await Promise.all(MODELS.map(async (m) => ({
+      key: m.key, name: m.name, secsPerSec: m.secsPerSec, config: await getModelConfig(m),
+    })));
+    res.json({ models: list });
+  } catch (err) {
+    console.error("[video/models]", err.message);
+    res.status(err.status || 500).json({ error: err.message });
+  }
 });
 
 // Upload one reference file (raw body, Content-Type = the file's type).
@@ -605,9 +670,8 @@ router.post("/upload", async (req, res) => {
 router.post("/generate", async (req, res) => {
   const prompt = String(req.body?.prompt || "").trim();
   if (!prompt) return res.status(400).json({ error: "Prompt is required" });
-  if (prompt.length > OPTIONS.promptMax) return res.status(400).json({ error: `Prompt is too long (max ${OPTIONS.promptMax} characters)` });
   try {
-    res.json(withProgress(await startGeneration(prompt, req.body?.settings, req.body?.reference)));
+    res.json(withProgress(await startGeneration(req.body?.model, prompt, req.body?.settings, req.body?.reference)));
   } catch (err) {
     console.error("[video/generate]", err.message);
     res.status(err.status || 500).json({ error: err.message });
@@ -670,4 +734,4 @@ router.get("/jobs/:id/download", async (req, res) => {
   }
 });
 
-module.exports = { router, OPTIONS, DEFAULTS, cleanSettings, buildInput, typicalSecs };
+module.exports = { router, MODELS, normalizeConfig, cleanSettings, buildInput, typicalSecs };
