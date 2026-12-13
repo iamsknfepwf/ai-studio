@@ -1,7 +1,7 @@
 {
   "name": "ai-studio",
   "version": "1.0.0",
-  "description": "AI image and video generation studio",
+  "description": "HappyWan video generator (Artlist)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

@@ -4,8 +4,16 @@ services:
     runtime: node
     buildCommand: npm install
     startCommand: node server.js
+    healthCheckPath: /api/health
     envVars:
-      - key: BRIDGEGATE_KEY
-        sync: false   # you paste this manually in Render dashboard — never commit it
+      # All secrets: paste them in the Render dashboard, never commit them.
+      - key: ARTLIST_REFRESH_TOKEN      # first token only; newer ones are saved in Upstash automatically
+        sync: false
+      - key: UPSTASH_REDIS_REST_URL     # free Upstash Redis: keeps the token + video list across restarts
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      - key: STUDIO_PASSWORD            # password to unlock the site
+        sync: false
       - key: NODE_ENV
         value: production
