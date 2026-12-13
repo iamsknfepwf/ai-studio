@@ -495,6 +495,12 @@ router.get("/tools", async (req, res) => {
   }
 });
 
+// For the site owner: HappyWan's real settings and reference limits from Artlist.
+router.get("/model-config", async (req, res) => {
+  try { res.json(await callTool("get_model_config", { modelGroupId: MODEL_GROUP_ID })); }
+  catch (err) { res.status(err.status || 500).json({ error: err.message }); }
+});
+
 // Upload one reference file (raw body, Content-Type = the file's type).
 //   POST /upload?kind=image|video   →   { assetId }
 router.post("/upload", async (req, res) => {
