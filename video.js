@@ -124,6 +124,8 @@ async function saveRefreshToken(tok) {
 let accessToken = null;
 let accessExpires = 0;
 let refreshing = null;
+let rejectedToken = null; // the last refresh token Artlist refused
+let loginProblem = null;  // { at, why } while the Artlist login is broken
 
 async function getAccessToken() {
   if (accessToken && Date.now() < accessExpires - 60_000) return accessToken;
@@ -144,6 +146,11 @@ async function getAccessToken() {
 
       const rt = currentRefreshToken();
       if (!rt) throw httpErr(500, "ARTLIST_REFRESH_TOKEN is not set");
+      // Artlist already refused this exact token: don't keep retrying it.
+      // A new ARTLIST_REFRESH_TOKEN (different value) clears this.
+      if (rejectedToken && rt === rejectedToken) {
+        throw httpErr(503, "Artlist login expired. Set a new ARTLIST_REFRESH_TOKEN and redeploy.");
+      }
       const res = await fetch(AUTH_URL, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -152,9 +159,16 @@ async function getAccessToken() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.access_token) {
         const why = data.error_description || data.error || `HTTP ${res.status}`;
+        if (res.status === 400 || res.status === 401) {
+          rejectedToken = rt;
+          loginProblem = { at: new Date().toISOString(), why };
+          console.error("[video] ⚠ Artlist refused the refresh token:", why);
+        }
         throw httpErr(502, `Artlist sign-in failed (${why}). The refresh token may be used up: set a new ARTLIST_REFRESH_TOKEN.`);
       }
       if (data.refresh_token) await saveRefreshToken(data.refresh_token);
+      rejectedToken = null;
+      loginProblem = null;
       accessToken = data.access_token;
       accessExpires = Date.now() + (Number(data.expires_in) || 1800) * 1000;
       return accessToken;
@@ -383,6 +397,8 @@ const isAuthed = (req) => !password() || sameText(readCookie(req, COOKIE) || "",
 router.get("/status", (req, res) => {
   res.json({
     configured: !!currentRefreshToken(),
+    login_ok: !loginProblem, // false after Artlist refused the token (for the owner; not shown on the page)
+    login_problem: loginProblem,
     auth_required: !!password(),
     authed: isAuthed(req),
     model: MODEL_NAME,
