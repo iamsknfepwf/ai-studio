@@ -258,6 +258,20 @@ async function callTool(name, args, retried = false) {
   return data;
 }
 
+// The tools Artlist offers, with the exact input fields each accepts.
+async function listTools(retried = false) {
+  const token = await getAccessToken();
+  const sid = await ensureSession(token);
+  const { res, text } = await rpcPost(token, sid, { jsonrpc: "2.0", id: rpcId++, method: "tools/list", params: {} });
+  if ((res.status === 401 || res.status === 404) && !retried) {
+    if (res.status === 401) accessToken = null;
+    session = null;
+    return listTools(true);
+  }
+  if (!res.ok) throw httpErr(502, `Artlist tools/list failed (HTTP ${res.status}): ${text.slice(0, 300)}`);
+  return parseRpc(text).tools || [];
+}
+
 // ── Job tracking ───────────────────────────────────────────
 let jobs = []; // loaded at startup
 
@@ -468,6 +482,17 @@ router.post("/login", (req, res) => {
 router.use((req, res, next) => {
   if (isAuthed(req)) return next();
   res.status(401).json({ error: "Password required", auth_required: true });
+});
+
+// For the site owner: what Artlist's tools accept (names, descriptions, input schemas).
+router.get("/tools", async (req, res) => {
+  try {
+    const tools = await listTools();
+    const only = String(req.query.only || "").split(",").filter(Boolean);
+    res.json(only.length ? tools.filter((t) => only.includes(t.name)) : tools);
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message });
+  }
 });
 
 // Upload one reference file (raw body, Content-Type = the file's type).
