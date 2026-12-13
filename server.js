@@ -18,7 +18,11 @@ app.use("/api/video", require("./video").router);
 app.get("/api/health", (req, res) => res.json({ local: "ok" }));
 
 // ── Serve the page for every other route ───────────────────
-app.get("*", (req, res) => res.sendFile(path.join(__dirname, "index.html")));
+// no-cache: browsers check for a new version every time, so updates show at once.
+app.get("*", (req, res) => {
+  res.set("Cache-Control", "no-cache");
+  res.sendFile(path.join(__dirname, "index.html"));
+});
 
 app.listen(PORT, () => {
   console.log(`AI Studio running at http://localhost:${PORT}`);

@@ -179,7 +179,6 @@ a { color: inherit; }
         <div class="model">
           <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><polygon points="23,7 16,12 23,17 23,7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
           HappyWan
-          <small>Alibaba · Artlist</small>
         </div>
         <div class="chips">
           <span class="chip">9:16</span>
@@ -189,8 +188,7 @@ a { color: inherit; }
           <span class="chip">Audio on</span>
           <span class="chip">MP4</span>
         </div>
-        <div class="cost"><b>23,175 credits</b> per video · ready in ~3 min</div>
-        <div class="warn" id="notConnected" style="display:none">Video API not connected. Add <code>ARTLIST_REFRESH_TOKEN</code> to the server's environment and restart it.</div>
+        <div class="cost">Each video takes about 3 minutes</div>
       </div>
 
       <div>
@@ -198,14 +196,12 @@ a { color: inherit; }
         <textarea class="prompt" id="prompt" placeholder="Describe your video: scene, motion, camera movement, atmosphere…"></textarea>
         <div class="hint">Ctrl + Enter to generate</div>
       </div>
-
-      <div class="note">Videos are also kept in your Artlist "MCP Session" folder. The API can't delete them, but they don't use credits; clean up at <a href="https://toolkit.artlist.io" target="_blank" rel="noopener">toolkit.artlist.io</a> if needed.</div>
     </div>
 
     <div class="gen-area">
       <button class="gen-btn" id="genBtn" onclick="generate()">
         <span id="genLabel">Generate video</span>
-        <span class="sub">23,175 cr</span>
+        <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="color:var(--accent)"><polygon points="13,2 3,14 12,14 11,22 21,10 12,10 13,2"/></svg>
       </button>
     </div>
   </aside>
@@ -284,7 +280,7 @@ function card(job) {
             <a class="dl" href="${esc(downloadUrl(job))}" target="_blank" rel="noopener" title="Download MP4">
               <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>MP4</a>`;
   } else if (job.status === 'failed') {
-    thumb = `<div class="thumb failed"><div class="center"><div class="err">${esc(job.error || 'Generation failed')}</div></div></div>`;
+    thumb = `<div class="thumb failed"><div class="center"><div class="err">This video couldn't be made.<br>Please try again.</div></div></div>`;
     meta = `<span class="dot failed"></span>Failed · ${esc(ago(job.updatedAt || job.createdAt))}`;
   } else {
     const p = pct(job);
@@ -385,7 +381,10 @@ function openStream(id) {
       job.updatedAt = new Date().toISOString();
       if (d.status === 'completed' && !job.completedAt) job.completedAt = job.updatedAt;
       if (wasPending && d.status === 'completed') toast('Video ready ✓');
-      if (wasPending && d.status === 'failed') toast('Video failed: ' + (d.error || 'unknown error'));
+      if (wasPending && d.status === 'failed') {
+        console.error('Video failed:', d.error);
+        toast("A video couldn't be made. Please try again.");
+      }
     }
     if (d.status !== 'pending') { es.close(); delete streams[id]; }
     render();
@@ -430,7 +429,8 @@ async function generate() {
     track();
     toast('Video started. Usually ready in about 3 minutes.');
   } catch (e) {
-    toast('Error: ' + e.message);
+    console.error('Could not start video:', e.message);
+    toast(e.message === 'Enter the password first' ? e.message : 'Something went wrong. Please try again in a moment.');
   } finally {
     starting = false;
     btn.disabled = false;
@@ -448,7 +448,6 @@ $('prompt').addEventListener('keydown', (e) => {
     const r = await fetch(`${API}/status`);
     if (!r.ok) return;
     const s = await r.json();
-    if (!s.configured) $('notConnected').style.display = '';
     if (s.auth_required && !s.authed) { showLock(); return; }
   } catch (e) {}
   loadJobs();
