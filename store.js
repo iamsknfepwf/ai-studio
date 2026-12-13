@@ -40,9 +40,24 @@ async function setJSON(key, value) {
   fs.renameSync(file + ".tmp", file);
 }
 
+// Short-lived lock shared by every running copy of the server (e.g. old and
+// new instance during a Render deploy). Returns true if we got it.
+const localLocks = new Map();
+async function lock(key, ms) {
+  if (useUpstash) return (await redis(["SET", PREFIX + key, String(Date.now()), "NX", "PX", String(ms)])) === "OK";
+  const until = localLocks.get(key) || 0;
+  if (until > Date.now()) return false;
+  localLocks.set(key, Date.now() + ms);
+  return true;
+}
+async function unlock(key) {
+  if (useUpstash) return redis(["DEL", PREFIX + key]);
+  localLocks.delete(key);
+}
+
 // A cheap request so Upstash never counts the free database as inactive.
 async function ping() {
   if (useUpstash) return redis(["PING"]);
 }
 
-module.exports = { getJSON, setJSON, ping, kind: useUpstash ? "upstash" : "file" };
+module.exports = { getJSON, setJSON, ping, lock, unlock, kind: useUpstash ? "upstash" : "file" };

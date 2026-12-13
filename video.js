@@ -78,22 +78,38 @@ async function getAccessToken() {
   if (accessToken && Date.now() < accessExpires - 60_000) return accessToken;
   if (refreshing) return refreshing; // never refresh twice at once: the token rotates
   refreshing = (async () => {
-    const rt = currentRefreshToken();
-    if (!rt) throw httpErr(500, "ARTLIST_REFRESH_TOKEN is not set in .env");
-    const res = await fetch(AUTH_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "refresh_token", client_id: CLIENT_ID, refresh_token: rt }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.access_token) {
-      const why = data.error_description || data.error || `HTTP ${res.status}`;
-      throw httpErr(502, `Artlist sign-in failed (${why}). The refresh token may be used up — paste a new one into .env.`);
+    // A refresh token works only once. Take a lock shared by every running
+    // copy of this server, and re-read the newest saved token first, so two
+    // copies (e.g. during a Render deploy) never spend the same token.
+    let locked = false;
+    for (let i = 0; i < 20 && !locked; i++) {
+      try { locked = await store.lock("artlist-refresh-lock", 30_000); }
+      catch (e) { console.error("[video] refresh lock:", e.message); break; }
+      if (!locked) await new Promise((r) => setTimeout(r, 1500));
     }
-    if (data.refresh_token) await saveRefreshToken(data.refresh_token);
-    accessToken = data.access_token;
-    accessExpires = Date.now() + (Number(data.expires_in) || 1800) * 1000;
-    return accessToken;
+    try {
+      try { tokenState = (await store.getJSON("artlist-token")) || tokenState; }
+      catch (e) { console.error("[video] re-read token:", e.message); }
+
+      const rt = currentRefreshToken();
+      if (!rt) throw httpErr(500, "ARTLIST_REFRESH_TOKEN is not set");
+      const res = await fetch(AUTH_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "refresh_token", client_id: CLIENT_ID, refresh_token: rt }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.access_token) {
+        const why = data.error_description || data.error || `HTTP ${res.status}`;
+        throw httpErr(502, `Artlist sign-in failed (${why}). The refresh token may be used up: set a new ARTLIST_REFRESH_TOKEN.`);
+      }
+      if (data.refresh_token) await saveRefreshToken(data.refresh_token);
+      accessToken = data.access_token;
+      accessExpires = Date.now() + (Number(data.expires_in) || 1800) * 1000;
+      return accessToken;
+    } finally {
+      if (locked) await store.unlock("artlist-refresh-lock").catch(() => {});
+    }
   })().finally(() => { refreshing = null; });
   return refreshing;
 }
