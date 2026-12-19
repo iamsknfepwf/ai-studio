@@ -1,19 +1,22 @@
 services:
   - type: web
-    name: ai-studio
+    name: studio
     runtime: node
+    plan: free
     buildCommand: npm install
     startCommand: node server.js
     healthCheckPath: /api/health
     envVars:
-      # All secrets: paste them in the Render dashboard, never commit them.
-      - key: ARTLIST_REFRESH_TOKEN      # first token only; newer ones are saved in Upstash automatically
+      # Secrets — set in the Render dashboard, never commit them.
+      - key: KIE_API_KEY            # kie.ai API key
         sync: false
-      - key: UPSTASH_REDIS_REST_URL     # free Upstash Redis: keeps the token + video list across restarts
+      - key: ADMIN_PASSWORD         # admin panel password
+        sync: false
+      - key: SESSION_SECRET         # long random string that signs login cookies
+        sync: false
+      - key: UPSTASH_REDIS_REST_URL
         sync: false
       - key: UPSTASH_REDIS_REST_TOKEN
-        sync: false
-      - key: STUDIO_PASSWORD            # password to unlock the site
         sync: false
       - key: NODE_ENV
         value: production

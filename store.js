@@ -1,63 +1,111 @@
-// ── Long-term storage ──────────────────────────────────────
-// Upstash Redis (free plan, over HTTPS) when UPSTASH_REDIS_REST_URL and
-// UPSTASH_REDIS_REST_TOKEN are set — this survives Render restarts.
-// Otherwise local JSON files next to this script (fine on a PC, but wiped
-// on Render's free plan).
-const fs = require("fs");
-const path = require("path");
-
+// ─────────────────────────────────────────────────────────────
+//  Storage: Upstash Redis (REST) when UPSTASH_REDIS_REST_URL/TOKEN are set,
+//  otherwise an in-memory store (local testing only — wiped on restart).
+//  All keys are prefixed "muse:" so they never touch the old app's data.
+// ─────────────────────────────────────────────────────────────
 const URL_ = (process.env.UPSTASH_REDIS_REST_URL || "").trim().replace(/\/+$/, "");
 const TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || "").trim();
-const PREFIX = "ai-studio:";
-const useUpstash = !!(URL_ && TOKEN);
+const P = "muse:";
+const useUpstash = !!(URL_ && TOKEN) && process.env.STORE !== "memory";
 
-async function redis(command) {
-  const res = await fetch(URL_, {
+async function upstash(path, body) {
+  const res = await fetch(URL_ + path, {
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
-    body: JSON.stringify(command),
+    body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.error) throw new Error(`Upstash ${command[0]} failed: ${data.error || "HTTP " + res.status}`);
-  return data.result;
+  if (!res.ok) throw new Error(`Upstash failed: HTTP ${res.status} ${JSON.stringify(data).slice(0, 200)}`);
+  return data;
 }
 
-const fileFor = (key) => path.join(__dirname, `.store-${key}.json`);
-
-async function getJSON(key) {
-  if (useUpstash) {
-    const raw = await redis(["GET", PREFIX + key]);
-    return raw == null ? null : JSON.parse(raw);
+// ── tiny in-memory Redis for local tests ──
+const mem = { kv: new Map(), hash: new Map(), zset: new Map(), set: new Map(), list: new Map() };
+const memMap = (m, k) => { if (!m.has(k)) m.set(k, new Map()); return m.get(k); };
+function memCmd([c, k, ...a]) {
+  c = c.toUpperCase();
+  switch (c) {
+    case "PING": return "PONG";
+    case "GET": return mem.kv.get(k) ?? null;
+    case "SET": mem.kv.set(k, a[0]); return "OK";
+    case "DEL": return [k, ...a].reduce((n, key) => n + (["kv", "hash", "zset", "set", "list"].some((t) => mem[t].delete(key)) ? 1 : 0), 0);
+    case "MGET": return [k, ...a].map((key) => mem.kv.get(key) ?? null);
+    case "HSET": { const h = memMap(mem.hash, k); for (let i = 0; i < a.length; i += 2) h.set(a[i], a[i + 1]); return a.length / 2; }
+    case "HGET": return mem.hash.get(k)?.get(a[0]) ?? null;
+    case "HDEL": return mem.hash.get(k)?.delete(a[0]) ? 1 : 0;
+    case "HGETALL": return [...(mem.hash.get(k) || new Map())].flat();
+    case "ZADD": { const z = memMap(mem.zset, k); z.set(a[1], Number(a[0])); return 1; }
+    case "ZREM": return mem.zset.get(k)?.delete(a[0]) ? 1 : 0;
+    case "ZREVRANGE": { const z = [...(mem.zset.get(k) || new Map())].sort((x, y) => y[1] - x[1]).map((x) => x[0]); return z.slice(Number(a[0]), Number(a[1]) === -1 ? undefined : Number(a[1]) + 1); }
+    case "ZCARD": return mem.zset.get(k)?.size || 0;
+    case "SADD": { const s = memMap(mem.set, k); a.forEach((x) => s.set(x, 1)); return a.length; }
+    case "SREM": return mem.set.get(k)?.delete(a[0]) ? 1 : 0;
+    case "SMEMBERS": return [...(mem.set.get(k) || new Map()).keys()];
+    case "LPUSH": { const l = mem.list.get(k) || []; l.unshift(...a.reverse()); mem.list.set(k, l); return l.length; }
+    case "RPUSH": { const l = mem.list.get(k) || []; l.push(...a); mem.list.set(k, l); return l.length; }
+    case "LTRIM": { const l = mem.list.get(k) || []; mem.list.set(k, l.slice(Number(a[0]), Number(a[1]) === -1 ? undefined : Number(a[1]) + 1)); return "OK"; }
+    case "LRANGE": { const l = mem.list.get(k) || []; return l.slice(Number(a[0]), Number(a[1]) === -1 ? undefined : Number(a[1]) + 1); }
+    default: throw new Error("memory store: unsupported " + c);
   }
-  try { return JSON.parse(fs.readFileSync(fileFor(key), "utf8")); } catch { return null; }
 }
 
-async function setJSON(key, value) {
-  const raw = JSON.stringify(value);
-  if (useUpstash) return redis(["SET", PREFIX + key, raw]);
-  const file = fileFor(key);
-  fs.writeFileSync(file + ".tmp", raw);
-  fs.renameSync(file + ".tmp", file);
+// One Redis command → result
+async function cmd(...args) {
+  if (!useUpstash) return memCmd(args.map(String));
+  const d = await upstash("", args.map(String));
+  if (d.error) throw new Error("Upstash: " + d.error);
+  return d.result;
 }
+// Several commands in one request → results
+async function pipe(cmds) {
+  if (!cmds.length) return [];
+  if (!useUpstash) return cmds.map((c) => memCmd(c.map(String)));
+  const d = await upstash("/pipeline", cmds.map((c) => c.map(String)));
+  return d.map((x) => { if (x.error) throw new Error("Upstash: " + x.error); return x.result; });
+}
+const parse = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
 
-// Short-lived lock shared by every running copy of the server (e.g. old and
-// new instance during a Render deploy). Returns true if we got it.
-const localLocks = new Map();
-async function lock(key, ms) {
-  if (useUpstash) return (await redis(["SET", PREFIX + key, String(Date.now()), "NX", "PX", String(ms)])) === "OK";
-  const until = localLocks.get(key) || 0;
-  if (until > Date.now()) return false;
-  localLocks.set(key, Date.now() + ms);
-  return true;
-}
-async function unlock(key) {
-  if (useUpstash) return redis(["DEL", PREFIX + key]);
-  localLocks.delete(key);
-}
+module.exports = {
+  kind: useUpstash ? "upstash" : "memory",
+  cmd, pipe, P,
+  async getJSON(key) { return parse(await cmd("GET", P + key)); },
+  async setJSON(key, v) { return cmd("SET", P + key, JSON.stringify(v)); },
+  async ping() { return cmd("PING"); },
 
-// A cheap request so Upstash never counts the free database as inactive.
-async function ping() {
-  if (useUpstash) return redis(["PING"]);
-}
+  // users: hash muse:users  id → JSON
+  async getUser(id) { return parse(await cmd("HGET", P + "users", id)); },
+  async saveUser(u) { return cmd("HSET", P + "users", u.id, JSON.stringify(u)); },
+  async allUsers() {
+    const flat = await cmd("HGETALL", P + "users") || [];
+    const out = [];
+    for (let i = 0; i < flat.length; i += 2) { const u = parse(flat[i + 1]); if (u) out.push(u); }
+    return out.sort((a, b) => a.createdAt - b.createdAt);
+  },
 
-module.exports = { getJSON, setJSON, ping, lock, unlock, kind: useUpstash ? "upstash" : "file" };
+  // videos: muse:video:<id> JSON · zset muse:videos · zset muse:uvideos:<uid> · set muse:active
+  async getVideo(id) { return parse(await cmd("GET", P + "video:" + id)); },
+  async saveVideo(v, { isNew = false } = {}) {
+    const c = [["SET", P + "video:" + v.id, JSON.stringify(v)]];
+    if (isNew) {
+      c.push(["ZADD", P + "videos", v.timestamps.requestedAt, v.id]);
+      c.push(["ZADD", P + "uvideos:" + v.userId, v.timestamps.requestedAt, v.id]);
+    }
+    const active = ["queued", "waiting", "queuing", "generating"].includes(v.status);
+    c.push(active ? ["SADD", P + "active", v.id] : ["SREM", P + "active", v.id]);
+    return pipe(c);
+  },
+  async videosByIds(ids) {
+    if (!ids.length) return [];
+    const raw = await cmd("MGET", ...ids.map((id) => P + "video:" + id));
+    return raw.map(parse).filter(Boolean);
+  },
+  async recentVideos(limit = 500) { return this.videosByIds(await cmd("ZREVRANGE", P + "videos", 0, limit - 1) || []); },
+  async userVideos(uid, limit = 200) { return this.videosByIds(await cmd("ZREVRANGE", P + "uvideos:" + uid, 0, limit - 1) || []); },
+  async activeIds() { return (await cmd("SMEMBERS", P + "active")) || []; },
+
+  // audit log (newest first, max 2000) and top-ups
+  async addAudit(entry) { return pipe([["LPUSH", P + "audit", JSON.stringify(entry)], ["LTRIM", P + "audit", 0, 1999]]); },
+  async audit(limit = 500) { return ((await cmd("LRANGE", P + "audit", 0, limit - 1)) || []).map(parse).filter(Boolean); },
+  async addTopup(t) { return cmd("RPUSH", P + "topups", JSON.stringify(t)); },
+  async topups() { return ((await cmd("LRANGE", P + "topups", 0, -1)) || []).map(parse).filter(Boolean); },
+};

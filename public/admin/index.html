@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin · Studio</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body class="admin">
+
+<aside class="side" id="side">
+  <a class="brand side-brand" href="#/overview">
+    <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 4.5v15l14-7.5z" fill="currentColor"/></svg></span>
+    <span class="brand-name">Studio</span>
+    <span class="side-badge">Admin</span>
+  </a>
+  <nav class="side-nav" id="sideNav">
+    <a href="#/overview" data-page="overview"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>Overview</a>
+    <a href="#/videos" data-page="videos"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="5" width="15" height="14" rx="2.5"/><path d="m17 10 5-3v10l-5-3"/></svg>Videos<span class="nav-count" id="navActive"></span></a>
+    <a href="#/users" data-page="users"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 20a6.5 6.5 0 0 0-3-5.5"/></svg>Users</a>
+    <a href="#/credits" data-page="credits"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>kie.ai credits<span class="nav-dot" id="navCreditAlert" hidden></span></a>
+    <a href="#/activity" data-page="activity"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>Activity log</a>
+    <a href="#/settings" data-page="settings"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a>
+  </nav>
+  <div class="side-foot">
+    <a class="side-link" href="../index.html" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4"/></svg>
+      Open the studio
+    </a>
+    <div class="side-status" id="sideStatus"></div>
+    <button class="side-link" id="adminSignOut" hidden>
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+      Sign out
+    </button>
+  </div>
+</aside>
+
+<div class="main">
+  <header class="page-head">
+    <button class="icon-btn menu-btn" id="menuBtn" aria-label="Menu"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div>
+      <h1 id="pageTitle">Overview</h1>
+      <p id="pageSub"></p>
+    </div>
+    <div class="page-actions" id="pageActions"></div>
+  </header>
+  <div class="demo-banner admin-demo" id="demoBanner" hidden>
+    <span class="dot"></span>Demo data — connect the backend to see real users, videos and kie.ai credits.
+  </div>
+  <main class="page" id="page"></main>
+</div>
+
+<!-- Side drawer (video / user details) -->
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer-backdrop" data-close></div>
+  <aside class="drawer-panel" role="dialog" aria-modal="true">
+    <button class="icon-btn drawer-close" data-close aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div id="drawerBody"></div>
+  </aside>
+</div>
+
+<!-- Dialog (forms) -->
+<div class="dialog" id="dialog" hidden>
+  <div class="dialog-backdrop" data-close></div>
+  <form class="dialog-panel" id="dialogForm" autocomplete="off"></form>
+</div>
+
+<div class="chart-tip" id="chartTip" hidden></div>
+
+<!-- Admin sign in (real mode) -->
+<div class="auth" id="auth" hidden>
+  <form class="auth-box" id="authForm">
+    <span class="brand-mark auth-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 4.5v15l14-7.5z" fill="currentColor"/></svg></span>
+    <h2>Admin</h2>
+    <p>Enter the admin password.</p>
+    <label class="auth-field"><span>Password</span><input type="password" id="authPass" autocomplete="current-password" required></label>
+    <div class="auth-err" id="authErr"></div>
+    <button class="generate auth-btn" type="submit"><span class="generate-label">Sign in</span></button>
+  </form>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="../config.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>
