@@ -84,8 +84,13 @@ function videosAvailable() {
 const httpApi = {
   async me() { return getJSON("/me"); },
   async list() { return (await getJSON("/videos")).videos || []; },
-  async create(payload) { return sendJSON("POST", "/videos", payload); },
-  upload(file, kind, onProgress) {
+  // Safe to repeat: requestKey makes the server return the same video, never a second one.
+  async create(payload) {
+    const requestKey = uid() + uid();
+    return retry(() => sendJSON("POST", "/videos", { ...payload, requestKey }));
+  },
+  upload(file, kind, onProgress) { return retry(() => this.uploadOnce(file, kind, onProgress), 3); },
+  uploadOnce(file, kind, onProgress) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       // raw file body; the server forwards it to kie.ai's upload API
@@ -96,23 +101,47 @@ const httpApi = {
       xhr.onload = () => {
         let d = {};
         try { d = JSON.parse(xhr.responseText); } catch {}
-        xhr.status >= 200 && xhr.status < 300 && d.url ? resolve(d) : reject(new Error(d.error || `Upload failed (${xhr.status})`));
+        xhr.status >= 200 && xhr.status < 300 && d.url ? resolve(d) : reject(Object.assign(new Error(d.error || `Upload failed (${xhr.status})`), { status: xhr.status, data: d }));
       };
       xhr.onerror = () => reject(new Error("Network error"));
       xhr.send(file);
     });
   },
   subscribe(id, onUpdate) {
-    const es = new EventSource(`${C.apiBase}/videos/${encodeURIComponent(id)}/stream`, { withCredentials: true });
-    es.onmessage = (e) => { try { onUpdate(JSON.parse(e.data)); } catch {} };
-    return () => es.close();
+    // The browser reconnects dropped streams itself; a refused one (server restarting) we reopen.
+    let es, timer, fails = 0, stopped = false;
+    const open = () => {
+      es = new EventSource(`${C.apiBase}/videos/${encodeURIComponent(id)}/stream`, { withCredentials: true });
+      es.onmessage = (e) => { fails = 0; try { onUpdate(JSON.parse(e.data)); } catch {} };
+      es.onerror = () => {
+        if (stopped || es.readyState !== EventSource.CLOSED) return;
+        timer = setTimeout(open, Math.min(30000, 2000 * 2 ** fails++));
+      };
+    };
+    open();
+    return () => { stopped = true; clearTimeout(timer); es.close(); };
   },
   downloadHref(v) { return `${C.apiBase}/videos/${encodeURIComponent(v.id)}/download`; },
 };
-async function getJSON(path) {
-  const r = await fetch(C.apiBase + path, { credentials: "include" });
-  if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
-  return r.json();
+// Repeats a call after connection problems or while the server restarts.
+// Clear answers from our server (wrong password, no videos left, paused…) are never repeated.
+async function retry(fn, tries = 4) {
+  for (let n = 1; ; n++) {
+    try { return await fn(); }
+    catch (e) {
+      const answered = e.data?.error && e.status !== 500 && e.status !== 409;
+      const again = !e.status || e.status >= 500 || e.status === 409;
+      if (n >= tries || answered || !again) throw e;
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** (n - 1)));
+    }
+  }
+}
+function getJSON(path) {
+  return retry(async () => {
+    const r = await fetch(C.apiBase + path, { credentials: "include" });
+    if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
+    return r.json();
+  });
 }
 async function sendJSON(method, path, body) {
   const r = await fetch(C.apiBase + path, {
@@ -257,6 +286,7 @@ function visibleVideos() {
   });
 }
 function stageText(v) {
+  if (v.attempt > 1 && v.status !== "generating") return `Trying again (${v.attempt} of ${v.maxAttempts})`;
   return { queued: "Sending…", waiting: "Waiting in line", queuing: "Starting soon", generating: "Generating" }[v.status] || "";
 }
 function progressOf(v) {
@@ -344,7 +374,7 @@ function cardInner(v) {
     </div>`;
 }
 
-const cardKey = (v) => `${v.status}|${v.videoUrl || ""}|${v.width || ""}|${isExpired(v) ? "x" : ""}`;
+const cardKey = (v) => `${v.status}|${v.attempt || 1}|${v.videoUrl || ""}|${v.width || ""}|${isExpired(v) ? "x" : ""}`;
 
 // Finished videos stay available for a set time (admin setting), then expire.
 const isExpired = (v) => v.status === "completed" && (v.expired || (v.expiresAt && now() > v.expiresAt));
@@ -599,10 +629,15 @@ async function addFiles(fileList) {
       }
       renderRefs();
     }
-    state.api.upload(file, kind, (p) => { ref.progress = p; updateRefProgress(ref); })
-      .then((d) => { ref.url = d.url; ref.status = "ready"; renderRefs(); updateHint(); })
-      .catch((err) => { ref.status = "error"; ref.error = err.message; renderRefs(); updateHint(); });
+    ref.file = file;
+    startUpload(ref);
   }
+}
+function startUpload(ref) {
+  ref.status = "uploading"; ref.progress = 0; renderRefs(); updateHint();
+  state.api.upload(ref.file, ref.kind, (p) => { ref.progress = p; updateRefProgress(ref); })
+    .then((d) => { ref.url = d.url; ref.status = "ready"; renderRefs(); updateHint(); })
+    .catch((err) => { ref.status = "error"; ref.error = err.message; renderRefs(); updateHint(); });
 }
 function thumbHTML(r) {
   if (r.kind === "image") return `<img src="${esc(r.previewUrl || r.url)}" alt="">`;
@@ -623,7 +658,7 @@ function renderRefs() {
       : `<div class="ref-audio">${waveHTML(r.id)}<span>${esc(r.name)}</span></div>`;
     const dur = r.duration ? `<span class="ref-dur">${Math.round(r.duration)}s</span>` : "";
     const over = r.status === "uploading" ? `<div class="ref-progress" style="--p:${Math.round(r.progress * 100)}%">${Math.round(r.progress * 100)}%</div>`
-      : r.status === "error" ? `<div class="ref-progress">Upload failed</div>` : "";
+      : r.status === "error" ? `<button class="ref-progress" data-retry title="${esc(r.error || "")}">Retry ↻</button>` : "";
     return `<div class="ref ${r.status === "error" ? "is-error" : ""}" data-id="${r.id}" data-kind="${r.kind}" title="${esc(r.name)} · ${fmtBytes(r.size)}">
       ${media}${dur}${over}
       <button class="ref-tag k-${r.kind}" data-insert="${label}" title="Insert @${label} into the prompt">@${label}</button>
@@ -654,6 +689,10 @@ function removeRef(kind, id, silent = false) {
 els.refs.addEventListener("click", (e) => {
   const card = e.target.closest(".ref"); if (!card) return;
   if (e.target.closest("[data-remove]")) return removeRef(card.dataset.kind, card.dataset.id);
+  if (e.target.closest("[data-retry]")) {
+    const r = state.refs[card.dataset.kind].find((x) => x.id === card.dataset.id);
+    return r && startUpload(r);
+  }
   const tag = e.target.closest("[data-insert]");
   if (tag) insertAtCaret("@" + tag.dataset.insert);
 });
@@ -768,7 +807,7 @@ function problems() {
   const out = { block: null, warn: null, action: null };
   const allRefs = KINDS.flatMap((k) => state.refs[k]);
   if (allRefs.some((r) => r.status === "uploading")) out.block = "Uploading references…";
-  else if (allRefs.some((r) => r.status === "error")) out.block = "A reference failed to upload — remove it to continue.";
+  else if (allRefs.some((r) => r.status === "error")) out.block = "A reference failed to upload — tap it to retry, or remove it.";
   const bad = [...els.prompt.value.matchAll(MENTION_RE)].filter((m) => !mentionValid(m[1], Number(m[2])));
   if (!out.block && bad.length) out.block = `${bad.map((m) => m[0]).join(", ")} doesn't match a reference you added.`;
   if (!out.block && allRefs.length && !MENTION_RE.test(els.prompt.value)) {
@@ -829,6 +868,7 @@ async function generate() {
   els.generate.innerHTML = `<span class="spinner"></span><span class="generate-label">Starting…</span>`;
   try {
     const v = await state.api.create(payload);
+    if (v.status === "failed") { upsertVideo(v); throw new Error("Couldn't start the video"); }
     // keep previews for the detail view
     v.refPreviews = KINDS.flatMap((k) => state.refs[k].map((r, i) => ({ kind: k, label: `${LABEL[k]}${i + 1}`, url: r.previewUrl, name: r.name })));
     upsertVideo(v);
@@ -1035,6 +1075,16 @@ setInterval(() => {
   if (changed) renderGallery();
 }, 30000);
 
+// Safety net if live updates are interrupted: re-read running videos now and then,
+// and straight away when the internet comes back or the tab is opened again.
+async function resync() {
+  if (state.demo || !state.videos.some(isActive)) return;
+  try { (await state.api.list()).forEach((v) => { const old = state.videos.find((x) => x.id === v.id); if (!old || isActive(old)) { upsertVideo(v); track(v); } }); } catch {}
+}
+setInterval(resync, 20000);
+addEventListener("online", resync);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) resync(); });
+
 async function loadAll() {
   try {
     state.videos = await state.api.list();
@@ -1053,7 +1103,8 @@ async function pickApi() {
   if (C.demo === true) return true;
   if (C.demo === false) return false;
   if (location.protocol === "file:") return true;
-  try { const r = await fetch(`${C.apiBase}/health`); return !r.ok; } catch { return true; }
+  // Demo only if there is no server at all (404). A server that is waking up is retried.
+  try { await getJSON("/health"); return false; } catch (e) { return e.status === 404; }
 }
 async function init() {
   state.demo = await pickApi();

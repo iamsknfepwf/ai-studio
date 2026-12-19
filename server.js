@@ -28,6 +28,7 @@ const uid = (p) => p + "_" + crypto.randomBytes(8).toString("hex");
 
 const DEFAULT_SETTINGS = {
   paused: false, defaultAllowance: 10, lowBalanceAlert: 5000, creditsPerVideo: 180,
+  autoRetries: 2,  // how often a failed, uncharged video is started again by itself
   keepMinutes: 60, // how long a finished video stays playable/downloadable for the user
 };
 const MODEL = {
@@ -122,6 +123,7 @@ function userView(v, s) {
   return {
     id: v.id, taskId: v.taskId, status: v.status, prompt: v.prompt, ratio: v.ratio, duration: v.duration,
     actualDuration: v.actualDuration, width: v.width, height: v.height, resolution: "720p", sound: true,
+    attempt: isActive(v) ? (v.attempts || []).length + 1 : (v.attempts || []).length || 1, maxAttempts: 1 + s.autoRetries,
     references: v.references, previousVideoId: v.previousVideoId, usedVideo: v.usedVideo,
     typicalSeconds: v.typicalSeconds, timestamps: v.timestamps,
     videoUrl: expired ? null : v.videoUrl, expired, expiresAt,
@@ -131,6 +133,54 @@ function userView(v, s) {
 
 // ═════════ the tracker: follows every running video on kie.ai ═════════
 const GIVE_UP_MS = 2 * 60 * 60 * 1000;
+const RETRY_DELAY_MS = Number(process.env.RETRY_DELAY_MS) || 20000;
+const NO_RETRY = /policy|safety|moderat|nsfw|sensitive|prohibit|violat|reject|copyright|invalid|unsupported|exceed|insufficient/i;
+// Start again only when kie.ai says it charged nothing and the same request could work next time.
+const worthRetrying = (code, msg, credits) =>
+  credits === 0 && ["408", "429", "455", "500", "501", "502", "503", "504"].includes(String(code)) && !NO_RETRY.test(msg || "");
+const attemptStart = (v) => v.attemptAt || v.timestamps.requestedAt;
+
+function recordAttempt(v, result) {
+  v.attempts = [...(v.attempts || []), {
+    n: (v.attempts || []).length + 1, taskId: v.taskId, startedAt: attemptStart(v), endedAt: now(), result,
+    credits: v.kie.creditsConsumed || 0, costTime: v.kie.costTime ?? null, failCode: v.kie.failCode || null, failMsg: v.kie.failMsg || null,
+  }];
+}
+// Ends the current attempt as failed; schedules another one if allowed.
+async function endFailedAttempt(v, msg, code, { retry }) {
+  v.kie.failMsg = msg; v.kie.failCode = code ? String(code) : null;
+  recordAttempt(v, "failed");
+  const s = await settings(), u = await store.getUser(v.userId);
+  if (retry && v.attempts.length <= s.autoRetries && u?.status === "active") {
+    console.warn("[tracker] retrying", v.id, "after:", msg);
+    v.status = "waiting"; v.taskId = null;
+    v.nextRetryAt = now() + RETRY_DELAY_MS * v.attempts.length;
+    v.timestamps.submittedAt = null; v.timestamps.startedAt = null;
+    v.kie = { state: null, creditsConsumed: null, costTime: null, failCode: null, failMsg: null };
+  } else markFailed(v, msg, code ? String(code) : null);
+}
+// Sends the video to kie.ai. The claim makes sure only one server ever submits a given attempt.
+async function submitAttempt(v) {
+  if (!(await store.claim(`submit:${v.id}:${(v.attempts || []).length + 1}`, 3600))) return false;
+  v.nextRetryAt = null; v.attemptAt = now();
+  await store.saveVideo(v);
+  try {
+    v.taskId = await kie.createTask({ prompt: v.prompt, ratio: v.ratio, duration: v.duration, ...v.references, previousVideo: v.previousVideoUrl || null });
+  } catch (e) {
+    console.error("[createTask]", v.id, e.code, e.message);
+    v.kie.creditsConsumed = 0;
+    // Not certain that nothing started (e.g. timeout)? Then don't repeat: it could charge twice.
+    const unsure = !e.notStarted && !(e instanceof kie.KieError);
+    await endFailedAttempt(v, unsure ? "No answer from kie.ai when starting (check kie.ai logs)" : e.message, unsure ? null : e.code, { retry: !!e.notStarted });
+    await store.saveVideo(v);
+    return true;
+  }
+  v.timestamps.submittedAt = now(); v.status = "waiting"; v.kie.state = "waiting";
+  try { await store.saveVideo(v); }
+  catch (e) { console.error("[tracker] COULD NOT SAVE started task", v.id, v.taskId, e.message); throw e; }
+  return true;
+}
+
 let polling = false;
 async function pollOnce() {
   if (polling || !kie.configured()) return;
@@ -141,12 +191,20 @@ async function pollOnce() {
       const v = await store.getVideo(id);
       if (!v) { await store.cmd("SREM", store.P + "active", id); return; }
       if (!isActive(v)) { await store.saveVideo(v); return; }
-      if (!v.taskId) return; // still being submitted
+      if (!v.taskId) {
+        if (v.nextRetryAt) { // waiting for its next automatic attempt
+          if (now() >= v.nextRetryAt && !(await settings()).paused) await submitAttempt(v);
+        } else if (now() - attemptStart(v) > 5 * 60000) { // the server stopped while starting it
+          markFailed(v, "The server restarted while starting this video");
+          await store.saveVideo(v);
+        }
+        return;
+      }
       try { await refreshVideo(v); }
       catch (e) {
         v.kie.lastError = e.message;
-        if (e.code === 422 && now() - v.timestamps.requestedAt > 10 * 60000) markFailed(v, "Task not found on kie.ai");
-        else if (now() - v.timestamps.requestedAt > GIVE_UP_MS) markFailed(v, "No result after 2 hours");
+        if (e.code === 422 && now() - attemptStart(v) > 10 * 60000) markFailed(v, "Task not found on kie.ai");
+        else if (now() - attemptStart(v) > GIVE_UP_MS) markFailed(v, "No result after 2 hours");
         await store.saveVideo(v);
       }
     }));
@@ -174,17 +232,22 @@ async function refreshVideo(v) {
     v.actualDuration = res.duration || res.video_duration || (v.duration > 0 ? v.duration : null);
     v.width = res.width || null; v.height = res.height || null;
     v.kie.raw = r.raw;
-    // 1 successful video = 1 used from the user's allowance (read fresh, the admin may have changed it)
-    const u = await store.getUser(v.userId);
-    if (u) { u.videosLeft = Math.max(0, (u.videosLeft || 0) - 1); u.videosMade = (u.videosMade || 0) + 1; u.lastVideoAt = t; await store.saveUser(u); }
+    recordAttempt(v, "completed");
+    // 1 successful video = 1 used from the user's allowance. The claim guarantees it is counted
+    // exactly once, even if saving fails and this runs again, or two servers overlap in a deploy.
+    if (await store.claim("counted:" + v.id, 30 * 86400)) {
+      try {
+        const u = await store.getUser(v.userId); // read fresh, the admin may have changed it
+        if (u) { u.videosLeft = Math.max(0, (u.videosLeft || 0) - 1); u.videosMade = (u.videosMade || 0) + 1; u.lastVideoAt = t; await store.saveUser(u); }
+      } catch (e) { await store.unclaim("counted:" + v.id).catch(() => {}); throw e; }
+    }
     v.usedVideo = true;
     refreshBalance().catch(() => {});
   } else if (r.state === "fail") {
     v.kie.creditsConsumed = r.creditsConsumed || 0; v.kie.costTime = r.costTime; v.kie.raw = r.raw;
-    v.kie.failCode = r.failCode; v.kie.failMsg = r.failMsg;
-    markFailed(v, r.failMsg || "Generation failed", r.failCode);
+    await endFailedAttempt(v, r.failMsg || "Generation failed", r.failCode, { retry: worthRetrying(r.failCode, r.failMsg, r.creditsConsumed) });
   }
-  if (isActive(v) && t - v.timestamps.requestedAt > GIVE_UP_MS) markFailed(v, "No result after 2 hours");
+  if (isActive(v) && v.taskId && t - attemptStart(v) > GIVE_UP_MS) markFailed(v, "No result after 2 hours");
   await store.saveVideo(v);
   return v;
 }
@@ -275,15 +338,22 @@ app.post("/api/videos", requireUser, wrap(async (req, res) => {
     previous = await store.getVideo(String(b.previousVideoId));
     if (!previous || previous.userId !== req.user.id || !previous.videoUrl) throw httpErr(400, "That video can't be continued");
   }
+  // The browser sends one key per click, so repeating a request after a lost reply
+  // returns the same video instead of starting (and paying for) a second one.
+  const key = String(b.requestKey || "").slice(0, 80);
+  const id = key ? "vid_" + crypto.createHash("sha256").update(req.user.id + ":" + key).digest("hex").slice(0, 16) : uid("vid");
+  const existing = key ? await store.getVideo(id) : null;
+  if (existing) return res.json(userView(existing, s));
   // allowance: videos left minus videos already in progress (they're reserved)
   const mine = await store.userVideos(req.user.id, 50);
   const busy = mine.filter(isActive).length;
   const fresh = await store.getUser(req.user.id);
   if ((fresh.videosLeft || 0) - busy <= 0) throw httpErr(402, "No videos left");
 
+  if (!(await store.claim("create:" + id, 120))) throw httpErr(409, "This video is already being started");
   const t = now();
   const v = {
-    id: uid("vid"), userId: req.user.id, taskId: null, status: "queued", prompt, ratio, duration,
+    id, attempts: [], attemptAt: t, nextRetryAt: null, previousVideoUrl: previous?.videoUrl || null, userId: req.user.id, taskId: null, status: "queued", prompt, ratio, duration,
     actualDuration: null, width: null, height: null,
     references: { images, videos, audios }, refs: { images: images.length, videos: videos.length, audios: audios.length },
     previousVideoId: previous ? previous.id : null, usedVideo: null, givenBack: false, videoUrl: null, error: null,
@@ -292,15 +362,7 @@ app.post("/api/videos", requireUser, wrap(async (req, res) => {
     timestamps: { requestedAt: t, submittedAt: null, startedAt: null, completedAt: null, failedAt: null },
   };
   await store.saveVideo(v, { isNew: true });
-  try {
-    v.taskId = await kie.createTask({ prompt, ratio, duration, images, videos, audios, previousVideo: previous?.videoUrl || null });
-    v.timestamps.submittedAt = now();
-    v.status = "waiting"; v.kie.state = "waiting";
-  } catch (e) {
-    console.error("[createTask]", e.code, e.message);
-    markFailed(v, e.message, e.code ? String(e.code) : null);
-  }
-  await store.saveVideo(v);
+  await submitAttempt(v);
   await store.saveUser({ ...(await store.getUser(req.user.id)), lastVideoAt: t });
   if (v.status === "failed") {
     const status = v.kie.failCode === "402" ? 503 : 502;
@@ -335,8 +397,13 @@ app.get("/api/videos/:id/download", requireUser, wrap(async (req, res) => {
   const view = userView(v, await settings());
   if (view.expired) throw httpErr(410, "This video has expired");
   if (!v.videoUrl) throw httpErr(409, "Not ready yet");
-  res.redirect(await kie.downloadUrl(v.videoUrl));
+  res.redirect(await downloadLink(v));
 }));
+// If kie.ai can't make a download link right now, the normal video link still works.
+async function downloadLink(v) {
+  try { return await kie.downloadUrl(v.videoUrl); }
+  catch (e) { console.error("[download-url]", e.message); return v.videoUrl; }
+}
 
 // ═════════ admin auth ═════════
 app.post("/api/admin/login", wrap(async (req, res) => {
@@ -421,7 +488,7 @@ admin.post("/videos/:id/give-back", wrap(async (req, res) => {
 admin.get("/videos/:id/download", wrap(async (req, res) => {
   const v = await store.getVideo(req.params.id);
   if (!v || !v.videoUrl) throw httpErr(404, "No file");
-  res.redirect(await kie.downloadUrl(v.videoUrl));
+  res.redirect(await downloadLink(v));
 }));
 admin.post("/credits/topups", wrap(async (req, res) => {
   const credits = Math.max(1, parseInt(req.body?.credits, 10) || 0);
@@ -443,6 +510,7 @@ admin.put("/settings", wrap(async (req, res) => {
     defaultAllowance: Math.max(0, parseInt(b.defaultAllowance, 10) || 0),
     lowBalanceAlert: Math.max(0, parseInt(b.lowBalanceAlert, 10) || 0),
     creditsPerVideo: Math.max(1, parseInt(b.creditsPerVideo, 10) || 180),
+    autoRetries: Math.min(5, Math.max(0, Number.isInteger(Number(b.autoRetries ?? cur.autoRetries)) ? Number(b.autoRetries ?? cur.autoRetries) : cur.autoRetries)),
     keepMinutes: Math.min(14 * 24 * 60, Math.max(5, parseInt(b.keepMinutes, 10) || cur.keepMinutes)),
   };
   const changes = Object.keys(next).filter((k) => cur[k] !== next[k]).map((k) => `${k}: ${cur[k]} → ${next[k]}`);

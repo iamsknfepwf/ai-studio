@@ -8,14 +8,28 @@ const TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || "").trim();
 const P = "muse:";
 const useUpstash = !!(URL_ && TOKEN) && process.env.STORE !== "memory";
 
-async function upstash(path, body) {
+const { withRetry, isNetwork, notSent } = require("./retry");
+const crypto = require("crypto");
+
+// Commands that add a row each time they run: repeat only if the first try surely didn't arrive.
+const APPENDS = new Set(["LPUSH", "RPUSH"]);
+function upstash(path, body) {
+  const cmds = path === "/pipeline" ? body : [body];
+  const appends = cmds.some((c) => APPENDS.has(String(c[0]).toUpperCase()));
+  return withRetry(() => upstashOnce(path, body), {
+    label: "upstash " + cmds[0][0], tries: 4, base: 300,
+    shouldRetry: (e) => notSent(e) || e.status === 429 || (!appends && (isNetwork(e) || e.status >= 500)),
+  });
+}
+async function upstashOnce(path, body) {
   const res = await fetch(URL_ + path, {
+    signal: AbortSignal.timeout(10000),
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`Upstash failed: HTTP ${res.status} ${JSON.stringify(data).slice(0, 200)}`);
+  if (!res.ok) throw Object.assign(new Error(`Upstash failed: HTTP ${res.status} ${JSON.stringify(data).slice(0, 200)}`), { status: res.status });
   return data;
 }
 
@@ -27,7 +41,7 @@ function memCmd([c, k, ...a]) {
   switch (c) {
     case "PING": return "PONG";
     case "GET": return mem.kv.get(k) ?? null;
-    case "SET": mem.kv.set(k, a[0]); return "OK";
+    case "SET": if (a.includes("NX") && mem.kv.has(k)) return null; mem.kv.set(k, a[0]); return "OK";
     case "DEL": return [k, ...a].reduce((n, key) => n + (["kv", "hash", "zset", "set", "list"].some((t) => mem[t].delete(key)) ? 1 : 0), 0);
     case "MGET": return [k, ...a].map((key) => mem.kv.get(key) ?? null);
     case "HSET": { const h = memMap(mem.hash, k); for (let i = 0; i < a.length; i += 2) h.set(a[i], a[i + 1]); return a.length / 2; }
@@ -71,6 +85,15 @@ module.exports = {
   async getJSON(key) { return parse(await cmd("GET", P + key)); },
   async setJSON(key, v) { return cmd("SET", P + key, JSON.stringify(v)); },
   async ping() { return cmd("PING"); },
+
+  // True for exactly one caller per key, even across two servers (Render runs old + new
+  // together for a moment during a deploy). The token check makes a repeated SET safe.
+  async claim(key, ttlSeconds) {
+    const token = crypto.randomUUID();
+    if (await cmd("SET", P + "claim:" + key, token, "NX", "EX", ttlSeconds) === "OK") return true;
+    return (await cmd("GET", P + "claim:" + key)) === token;
+  },
+  async unclaim(key) { return cmd("DEL", P + "claim:" + key); },
 
   // users: hash muse:users  id → JSON
   async getUser(id) { return parse(await cmd("HGET", P + "users", id)); },

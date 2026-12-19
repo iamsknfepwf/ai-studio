@@ -3,6 +3,7 @@
 //  KIE_API_KEY=mock → simulated kie.ai (local tests, no credits spent)
 // ─────────────────────────────────────────────────────────────
 const crypto = require("crypto");
+const { withRetry, isNetwork, notSent } = require("./retry");
 const API = "https://api.kie.ai";
 const UPLOAD_BASES = ["https://kieai.redpandaai.co", "https://api.kie.ai"]; // docs disagree; try both
 const MODEL = "muse/video-2-0";
@@ -15,9 +16,16 @@ class KieError extends Error {
   constructor(message, code, status) { super(message); this.code = code; this.status = status; }
 }
 
+// 429 = rate limited, 455 = maintenance: kie.ai refused, nothing was started or charged.
+const refused = (e) => [429, 455].includes(Number(e.code)) || e.status === 429;
+// For calls that are harmless to repeat (reading status/balance, uploads, links).
+const safeRetry = (e) => isNetwork(e) || refused(e) || [408, 500, 502, 503, 504].includes(Number(e.code)) || e.status >= 500;
+const safe = (label, fn) => withRetry(fn, { label: "kie " + label, tries: 4, shouldRetry: safeRetry });
+
 async function call(method, path, body, base = API) {
   if (!configured()) throw new KieError("KIE_API_KEY is not set", 401);
   const res = await fetch(base + path, {
+    signal: AbortSignal.timeout(30000),
     method,
     headers: { Authorization: `Bearer ${key()}`, ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
@@ -33,11 +41,18 @@ async function call(method, path, body, base = API) {
 
 // ── Mock kie.ai: waiting → queuing → generating → success (8% fail) ──
 const mockTasks = new Map();
+const mockSeen = new Map();
 const mock = {
   createTask(input) {
     const id = "task_mock_" + Date.now() + "_" + crypto.randomBytes(3).toString("hex");
     const secs = input.duration > 0 ? input.duration : 12;
-    mockTasks.set(id, { at: Date.now(), input, secs, fail: Math.random() < 0.08, total: 25000 + Math.random() * 15000 });
+    // Test prompts: [fail-once] [fail-always] [policy]; otherwise 8% random failures.
+    const p = input.prompt, seen = (mockSeen.get(p) || 0) + 1;
+    mockSeen.set(p, seen);
+    const marked = /\[(fail-once|fail-always|policy|ok)\]/.exec(p)?.[1];
+    const fail = marked ? (marked === "fail-once" ? seen === 1 : marked !== "ok") : Math.random() < 0.08;
+    const total = Number(process.env.MOCK_MS) || 25000 + Math.random() * 15000;
+    mockTasks.set(id, { at: Date.now(), input, secs, fail, total, failMsg: marked === "policy" ? "Prompt rejected by safety policy" : "generate task timeout." });
     return id;
   },
   recordInfo(id) {
@@ -45,10 +60,10 @@ const mock = {
     if (!t) throw new KieError("recordInfo is null", 422);
     const el = Date.now() - t.at;
     const base = { taskId: id, model: MODEL, param: JSON.stringify({ model: MODEL, input: JSON.stringify(t.input) }), createTime: t.at };
-    if (el < 2500) return { ...base, state: "waiting" };
-    if (el < 5000) return { ...base, state: "queuing" };
+    if (el < t.total * 0.1) return { ...base, state: "waiting" };
+    if (el < t.total * 0.2) return { ...base, state: "queuing" };
     if (el < t.total) return { ...base, state: "generating" };
-    if (t.fail) return { ...base, state: "fail", failCode: "501", failMsg: "Mock: generation failed", costTime: Math.round(t.total / 1000), completeTime: t.at + t.total, creditsConsumed: 0 };
+    if (t.fail) return { ...base, state: "fail", failCode: "500", failMsg: t.failMsg, costTime: Math.round(t.total / 1000), completeTime: t.at + t.total, creditsConsumed: 0 };
     return {
       ...base, state: "success", costTime: Math.round(t.total / 1000), completeTime: t.at + t.total,
       creditsConsumed: t.secs * 6,
@@ -70,14 +85,21 @@ module.exports = {
     if (isMock()) return mock.createTask(input);
     const body = { model: MODEL, input };
     if (callBackUrl) body.callBackUrl = callBackUrl;
-    const d = await call("POST", "/api/v1/jobs/createTask", body);
+    // This call spends credits, so it is repeated ONLY when kie.ai certainly didn't start
+    // anything: it refused (429/455) or the request never left this server. After a timeout
+    // or dropped connection the task may exist, so a repeat could charge twice.
+    const certain = (e) => refused(e) || notSent(e);
+    let d;
+    try {
+      d = await withRetry(() => call("POST", "/api/v1/jobs/createTask", body), { label: "kie createTask", tries: 4, base: 1500, shouldRetry: certain });
+    } catch (e) { e.notStarted = certain(e); throw e; }
     if (!d?.taskId) throw new KieError("kie.ai did not return a taskId", 500);
     return d.taskId;
   },
 
   // Task status → { state, resultUrl, creditsConsumed, costTime, failCode, failMsg, createTime, completeTime, raw }
   async recordInfo(taskId) {
-    const d = isMock() ? mock.recordInfo(taskId) : await call("GET", `/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`);
+    const d = isMock() ? mock.recordInfo(taskId) : await safe("recordInfo", () => call("GET", `/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`));
     let result = d.response || null;
     if (!result && d.resultJson) { try { result = JSON.parse(d.resultJson); } catch { result = null; } }
     const urls = result?.resultUrls || result?.result_urls || [];
@@ -93,19 +115,23 @@ module.exports = {
   // Remaining kie.ai credits (number)
   async credit() {
     if (isMock()) return 50000;
-    const d = await call("GET", "/api/v1/chat/credit");
+    const d = await safe("credit", () => call("GET", "/api/v1/chat/credit"));
     return Number(d);
   },
 
   // Temporary download link for a generated file (valid ~20 min)
   async downloadUrl(url) {
     if (isMock()) return url;
-    return call("POST", "/api/v1/common/download-url", { url });
+    return safe("download-url", () => call("POST", "/api/v1/common/download-url", { url }));
   },
 
   // Upload a user's reference file → public URL (kept by kie.ai for 24h)
+  // Safe to repeat: uploads are free and the file name is unique.
   async upload(buffer, mimeType, fileName) {
     if (isMock()) return `https://example.com/mock-uploads/${encodeURIComponent(fileName)}`;
+    return withRetry(() => this._uploadOnce(buffer, mimeType, fileName), { label: "kie upload", tries: 3, base: 1000, shouldRetry: safeRetry });
+  },
+  async _uploadOnce(buffer, mimeType, fileName) {
     let lastErr;
     for (const base of UPLOAD_BASES) {
       try {
@@ -113,14 +139,14 @@ module.exports = {
         fd.append("file", new Blob([buffer], { type: mimeType }), fileName);
         fd.append("uploadPath", "studio/refs");
         fd.append("fileName", fileName);
-        const res = await fetch(base + "/api/file-stream-upload", { method: "POST", headers: { Authorization: `Bearer ${key()}` }, body: fd });
+        const res = await fetch(base + "/api/file-stream-upload", { method: "POST", headers: { Authorization: `Bearer ${key()}` }, body: fd, signal: AbortSignal.timeout(120000) });
         const text = await res.text();
         let data; try { data = JSON.parse(text); } catch { throw new KieError(`upload: non-JSON (HTTP ${res.status}) from ${base}`, res.status); }
         if (!res.ok || (data.code && data.code !== 200) || data.success === false) throw new KieError(data.msg || `upload HTTP ${res.status}`, data.code || res.status);
         const url = data.data?.downloadUrl || data.data?.fileUrl || data.data?.url;
         if (!url) throw new KieError("upload: no downloadUrl in response", 500);
         return url;
-      } catch (e) { lastErr = e; }
+      } catch (e) { if (!lastErr || safeRetry(e)) lastErr = e; } // keep the more useful error
     }
     throw lastErr;
   },

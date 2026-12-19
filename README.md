@@ -112,6 +112,24 @@ Charts are plain SVG with a hover tooltip and a "View as table" toggle. Colours:
 
 Each video row the server stores: `taskId`; all five timestamps; kie.ai `state`, `creditsConsumed`, `costTime`, `failCode`, `failMsg`; the request (ratio, duration, references); `actualDuration`, `width`, `height`; and whether it counted against the allowance.
 
+## Retry rules
+Main rule: **never repeat anything that could charge twice or add something twice.** Helper: `retry.js` (growing waits).
+
+| Where | Repeated automatically | Not repeated |
+|---|---|---|
+| Starting a video (`createTask`, spends credits) | kie.ai refused (429 busy, 455 maintenance), or the request never left our server | Timeout, dropped connection, 500: the task may exist. Marked failed with "check kie.ai logs" |
+| Video failed on kie.ai | If kie.ai reports **0 credits charged** and the error is temporary (e.g. "generate task timeout"): up to `autoRetries` times (admin setting, default 2, 0 = off), 20 s then 40 s apart | Credits charged, prompt rejected (policy, invalid…), user blocked, no result after 2 h. Paused: waits until resumed |
+| kie.ai status, balance, download link, uploads | Network errors, 408, 429, 455, 5xx | 401, 402, 422 |
+| Download link still failing | Falls back to the normal video URL | |
+| Upstash | Network errors, 429, 5xx | Appends (activity log, top-ups), unless surely not sent |
+| Studio page | Loading, sign-in, uploads, Generate (`requestKey` = same click returns the same video), live updates reopen; running videos re-read every 20 s, when back online and when the tab is opened | Clear answers (wrong password, no videos left, paused) |
+| Admin page | Loading data | Changes (add videos, top-ups): click again yourself |
+
+- `store.claim()` lets only one server submit each attempt and count each finished video, even while two servers overlap in a deploy.
+- A video whose start was interrupted by a restart is released as failed after 5 minutes.
+- Each attempt is stored in `video.attempts` (task ID, times, credits, error) and shown in the admin video details.
+- Mock tests: `KIE_API_KEY=mock STORE=memory MOCK_MS=4000 RETRY_DELAY_MS=1000`, with `[fail-once]`, `[fail-always]`, `[policy]` or `[ok]` in the prompt.
+
 ## Still to decide or build
 - User accounts and login. Allowances: the admin panel sets "videos left" per user; the rule is 1 successful video = 1, failed = 0.
 - Backend + database with full tracking for the **admin panel**: per video, per customer, kie.ai credits used vs. charged, profit, kie.ai balance, reconciliation.

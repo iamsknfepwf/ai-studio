@@ -68,12 +68,22 @@ const ICONS = {
 
 // ═════════ Data layer ═════════
 // Real backend: endpoints listed in ../README.md (Admin API). Demo: below.
+// Reading is safe to repeat after connection problems or while the server restarts.
+async function getRetry(path, tries = 4) {
+  for (let n = 1; ; n++) {
+    let status = 0;
+    try {
+      const r = await fetch(C.apiBase + path, { credentials: "include" });
+      if (r.ok) return await r.json();
+      status = r.status;
+    } catch {}
+    if (n >= tries || (status && status < 500)) throw Object.assign(new Error(status ? `HTTP ${status}` : "Can't reach the server"), { status });
+    await new Promise((res) => setTimeout(res, 1000 * 2 ** (n - 1)));
+  }
+}
 const httpApi = {
-  async load() {
-    const r = await fetch(`${C.apiBase}/admin/snapshot`, { credentials: "include" });
-    if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
-    return r.json();
-  },
+  load() { return getRetry("/admin/snapshot"); },
+  // Changes (add videos, top-ups…) are NOT repeated automatically: they could apply twice.
   setPassword(id, password) { return this.call("POST", `/users/${id}/password`, { password }); },
   async call(method, path, body) {
     const r = await fetch(`${C.apiBase}/admin${path}`, { method, credentials: "include", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -756,6 +766,7 @@ function renderSettings() {
       <div class="setting"><div class="setting-text"><b>Pause all generation</b><small>Users can still view and download, but can't start new videos. Use during maintenance or if credits run out.</small></div>
         <label class="toggle"><input type="checkbox" id="setPaused" ${st.paused ? "checked" : ""}><span class="switch"></span></label></div>
       <div class="setting"><div class="setting-text"><b>Default videos for new users</b><small>Pre-filled when you add a user.</small></div><input class="field" id="setDefault" type="number" min="0" value="${st.defaultAllowance}"></div>
+      <div class="setting"><div class="setting-text"><b>Automatic retries</b><small>If kie.ai fails a video without charging (e.g. a timeout), start it again up to this many times (0–5). Never used when credits were charged or the prompt was rejected.</small></div><input class="field" id="setRetries" type="number" min="0" max="5" value="${st.autoRetries ?? 2}"></div>
       <div class="setting"><div class="setting-text"><b>Keep finished videos for (minutes)</b><small>Users can play and download a video for this long after it's ready; then it shows as expired. You can still open it here for up to 14 days (kie.ai keeps files that long).</small></div><input class="field" id="setKeep" type="number" min="5" max="20160" value="${st.keepMinutes ?? 60}"></div>
     </section>
     <section class="panel">
@@ -824,6 +835,7 @@ function showVideo(id) {
       <dt>User's allowance</dt><dd class="text">${v.status === "completed" ? (v.givenBack ? "1 used, then given back" : "1 video used") : v.status === "failed" ? "Not counted (failed)" : "1 reserved"}</dd>
       ${v.kie?.failCode ? `<dt>Fail code</dt><dd>${esc(v.kie.failCode)}</dd><dt>Fail message</dt><dd class="text">${esc(v.kie.failMsg || "")}</dd>` : ""}
     </dl></div>
+    ${(v.attempts || []).length > 1 || v.nextRetryAt ? `<div class="d-section"><div class="section-label">Attempts</div><div class="table-wrap"><table class="tbl"><tbody>${v.attempts.map((a) => `<tr><td>${a.n}</td><td class="when">${esc(fmtTime(a.startedAt))}<small>${esc(fmtDur(a.endedAt - a.startedAt))}</small></td><td>${esc(a.result)}<br><small class="dim">${esc(a.failMsg || "")}</small></td><td class="num">${n0(a.credits)} cr</td><td class="mono">${esc((a.taskId || "—").slice(0, 10))}</td></tr>`).join("")}</tbody></table></div>${v.nextRetryAt ? `<div class="tile-foot">Next attempt at ${esc(fmtTime(v.nextRetryAt))}</div>` : ""}</div>` : ""}
     <div class="d-section"><div class="section-label">Request</div><dl class="kv">
       <dt>User</dt><dd class="text"><button class="link-btn" data-open-user="${esc(v.userId)}">${esc(u?.name || "Unknown")}</button></dd>
       <dt>Aspect ratio</dt><dd>${esc(v.ratio === "auto" ? "Auto" : v.ratio)}</dd>
@@ -1068,7 +1080,7 @@ document.addEventListener("click", async (e) => {
   if (id === "refreshBal" || id === "refreshBal2") { state.data = await state.api.refreshBalance(); toast("Balance refreshed from kie.ai", "ok"); rerender(); }
   if (id === "exportCsv") exportCsv();
   if (id === "saveSettings") {
-    const s = { paused: $("#setPaused").checked, defaultAllowance: Math.max(0, parseInt($("#setDefault").value, 10) || 0), lowBalanceAlert: Math.max(0, parseInt($("#setLow").value, 10) || 0), creditsPerVideo: Math.max(1, parseInt($("#setPer").value, 10) || 180), keepMinutes: Math.max(5, parseInt($("#setKeep").value, 10) || 60) };
+    const s = { paused: $("#setPaused").checked, defaultAllowance: Math.max(0, parseInt($("#setDefault").value, 10) || 0), lowBalanceAlert: Math.max(0, parseInt($("#setLow").value, 10) || 0), creditsPerVideo: Math.max(1, parseInt($("#setPer").value, 10) || 180), keepMinutes: Math.max(5, parseInt($("#setKeep").value, 10) || 60), autoRetries: Math.min(5, Math.max(0, parseInt($("#setRetries").value, 10) || 0)) };
     state.data = await state.api.saveSettings(s); toast("Settings saved", "ok"); rerender();
   }
   if (id === "resetDemo") { if (confirm("Reset all demo data in the admin panel?")) { demoApi.reset(); state.data = await state.api.load(); toast("Demo data reset", "ok"); rerender(); } }
@@ -1133,7 +1145,7 @@ function startLive() {
 async function init() {
   if (C.demo === true || location.protocol === "file:") state.demo = true;
   else if (C.demo === false) state.demo = false;
-  else { try { const r = await fetch(`${C.apiBase}/health`); state.demo = !r.ok; } catch { state.demo = true; } }
+  else { try { await getRetry("/health"); state.demo = false; } catch (e) { state.demo = e.status === 404; } }
   state.api = state.demo ? demoApi : httpApi;
   $("#demoBanner").hidden = !state.demo;
   $("#adminSignOut").hidden = state.demo;
