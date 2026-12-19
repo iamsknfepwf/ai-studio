@@ -114,7 +114,7 @@ module.exports = {
 
   // Remaining kie.ai credits (number)
   async credit() {
-    if (isMock()) return 50000;
+    if (isMock()) return Number(process.env.MOCK_CREDIT) || 50000;
     const d = await safe("credit", () => call("GET", "/api/v1/chat/credit"));
     return Number(d);
   },

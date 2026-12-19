@@ -15,6 +15,7 @@ const crypto = require("crypto");
 const path = require("path");
 const store = require("./store");
 const kie = require("./kie");
+const forecast = require("./public/admin/forecast");
 
 const app = express();
 app.set("trust proxy", 1);
@@ -28,6 +29,8 @@ const uid = (p) => p + "_" + crypto.randomBytes(8).toString("hex");
 
 const DEFAULT_SETTINGS = {
   paused: false, defaultAllowance: 10, lowBalanceAlert: 5000, creditsPerVideo: 180,
+  leadDays: 3,     // ask for a top-up this many days before credits run out
+  coverDays: 30,   // suggest a top-up that lasts about this many days
   autoRetries: 2,  // how often a failed, uncharged video is started again by itself
   keepMinutes: 60, // how long a finished video stays playable/downloadable for the user
 };
@@ -181,12 +184,17 @@ async function submitAttempt(v) {
   return true;
 }
 
-let polling = false;
+// With nothing running, look only once a minute: every look is a database request, and
+// the free Upstash plan allows 500,000 a month. A new video wakes the tracker at once.
+let polling = false, idleUntil = 0, wakes = 0;
+const wakeTracker = () => { wakes++; idleUntil = 0; };
 async function pollOnce() {
-  if (polling || !kie.configured()) return;
+  if (polling || now() < idleUntil || !kie.configured()) return;
   polling = true;
+  const before = wakes;
   try {
     const ids = await store.activeIds();
+    if (!ids.length && before === wakes) idleUntil = now() + 60000;
     await Promise.all(ids.map(async (id) => {
       const v = await store.getVideo(id);
       if (!v) { await store.cmd("SREM", store.P + "active", id); return; }
@@ -279,6 +287,14 @@ app.get("/api/health", wrap(async (req, res) => {
   res.json({ ok: true, db, store: store.kind, kie: kie.configured() ? (kie.isMock() ? "mock" : "configured") : "missing", time: new Date().toISOString() });
 }));
 
+// For a second UptimeRobot monitor: it emails the owner when this says "topup".
+// Shows no numbers, and is remembered for a minute so it can't be used to flood the database.
+let topupCache = { at: 0, value: "ok" };
+app.get("/api/health/topup", wrap(async (req, res) => {
+  if (now() - topupCache.at > 60000) topupCache = { at: now(), value: forecast.plan(await snapshot()).status === "now" ? "topup" : "ok" };
+  res.json({ credits: topupCache.value });
+}));
+
 // ═════════ user auth ═════════
 app.post("/api/login", wrap(async (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase(), pw = String(req.body?.password || "");
@@ -363,6 +379,7 @@ app.post("/api/videos", requireUser, wrap(async (req, res) => {
   };
   await store.saveVideo(v, { isNew: true });
   await submitAttempt(v);
+  wakeTracker();
   await store.saveUser({ ...(await store.getUser(req.user.id)), lastVideoAt: t });
   if (v.status === "failed") {
     const status = v.kie.failCode === "402" ? 503 : 502;
@@ -420,13 +437,13 @@ const admin = express.Router();
 admin.use(requireAdmin);
 
 async function snapshot() {
-  const [users, videos, topups, auditList, s, k] = await Promise.all([
-    store.allUsers(), store.recentVideos(500), store.topups(), store.audit(500), settings(), store.getJSON("kie"),
+  const [users, videos, topups, auditList, s, k, sales] = await Promise.all([
+    store.allUsers(), store.recentVideos(500), store.topups(), store.audit(500), settings(), store.getJSON("kie"), store.sales(),
   ]);
   return {
     users: users.map(publicUser),
     videos: videos.map((v) => ({ ...v, kie: { ...v.kie, raw: undefined } })),
-    topups, audit: auditList, settings: s,
+    topups, sales, audit: auditList, settings: s,
     kie: k || { balance: 0, checkedAt: null },
     server: { store: store.kind, kie: kie.configured() ? (kie.isMock() ? "mock" : "configured") : "missing" },
   };
@@ -490,6 +507,22 @@ admin.get("/videos/:id/download", wrap(async (req, res) => {
   if (!v || !v.videoUrl) throw httpErr(404, "No file");
   res.redirect(await downloadLink(v));
 }));
+// A customer paid: adds the videos to their account and records the sale.
+admin.post("/users/:id/sales", wrap(async (req, res) => {
+  const u = await store.getUser(req.params.id); if (!u) throw httpErr(404, "Unknown user");
+  const videos = parseInt(req.body?.videos, 10), seconds = parseInt(req.body?.seconds, 10), usd = Number(req.body?.usd);
+  if (!(videos >= 1 && videos <= 100000)) throw httpErr(400, "Enter how many videos were sold");
+  if (!(seconds >= MODEL.minDur && seconds <= MODEL.maxDur)) throw httpErr(400, "Seconds per video must be 4 to 30");
+  if (!(usd >= 0)) throw httpErr(400, "Enter the amount paid (0 is fine)");
+  const note = String(req.body?.note || "").trim().slice(0, 140);
+  const before = u.videosLeft || 0;
+  u.videosLeft = before + videos; u.planSeconds = seconds;
+  await store.saveUser(u);
+  await store.addSale({ id: uid("s"), at: now(), userId: u.id, videos, seconds, usd, note });
+  await audit("allowance", "Sale recorded", u.name, `${videos} videos of ${seconds}s · $${usd.toFixed(2)} · ${before} → ${u.videosLeft} videos${note ? ` · “${note}”` : ""}`);
+  topupCache.at = 0;
+  res.json(await snapshot());
+}));
 admin.post("/credits/topups", wrap(async (req, res) => {
   const credits = Math.max(1, parseInt(req.body?.credits, 10) || 0);
   const usd = Math.max(0, Number(req.body?.usd) || 0);
@@ -510,6 +543,8 @@ admin.put("/settings", wrap(async (req, res) => {
     defaultAllowance: Math.max(0, parseInt(b.defaultAllowance, 10) || 0),
     lowBalanceAlert: Math.max(0, parseInt(b.lowBalanceAlert, 10) || 0),
     creditsPerVideo: Math.max(1, parseInt(b.creditsPerVideo, 10) || 180),
+    leadDays: Math.min(30, Math.max(0, parseInt(b.leadDays ?? cur.leadDays, 10) || 0)),
+    coverDays: Math.min(365, Math.max(1, parseInt(b.coverDays ?? cur.coverDays, 10) || 30)),
     autoRetries: Math.min(5, Math.max(0, Number.isInteger(Number(b.autoRetries ?? cur.autoRetries)) ? Number(b.autoRetries ?? cur.autoRetries) : cur.autoRetries)),
     keepMinutes: Math.min(14 * 24 * 60, Math.max(5, parseInt(b.keepMinutes, 10) || cur.keepMinutes)),
   };

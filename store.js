@@ -130,5 +130,7 @@ module.exports = {
   async addAudit(entry) { return pipe([["LPUSH", P + "audit", JSON.stringify(entry)], ["LTRIM", P + "audit", 0, 1999]]); },
   async audit(limit = 500) { return ((await cmd("LRANGE", P + "audit", 0, limit - 1)) || []).map(parse).filter(Boolean); },
   async addTopup(t) { return cmd("RPUSH", P + "topups", JSON.stringify(t)); },
+  async addSale(s) { return cmd("RPUSH", P + "sales", JSON.stringify(s)); },
+  async sales() { return ((await cmd("LRANGE", P + "sales", 0, -1)) || []).map(parse).filter(Boolean); },
   async topups() { return ((await cmd("LRANGE", P + "topups", 0, -1)) || []).map(parse).filter(Boolean); },
 };

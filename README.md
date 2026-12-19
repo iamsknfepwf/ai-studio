@@ -112,6 +112,16 @@ Charts are plain SVG with a hover tooltip and a "View as table" toggle. Colours:
 
 Each video row the server stores: `taskId`; all five timestamps; kie.ai `state`, `creditsConsumed`, `costTime`, `failCode`, `failMsg`; the request (ratio, duration, references); `actualDuration`, `width`, `height`; and whether it counted against the allowance.
 
+## Top-up planner (`#/plan`)
+`public/admin/forecast.js` does the maths for both the admin page and the server's email check.
+- **Needed** = videos left × seconds × 6, per active customer. Seconds = their real average after 5 videos, before that the length in their last sale, otherwise the "Credits per video" setting (180 = 30 s).
+- **Pace** = kie.ai credits used per day over the last 7 days (or since the first video). Runs out = balance ÷ pace.
+- **Top up by** = that date minus `leadDays` (default 3). **Amount** = enough for `coverDays` + `leadDays` (default 30 + 3) or 10 videos, whichever is more, but never more than what's been sold; rounded up to 1,000.
+- **Status:** `now` = can't make the next full-length video, or the top-up date has come; `soon` = within 7 days, or short of credits with no recent usage; else `ok`.
+- **Record sale:** `POST /api/admin/users/:id/sales {videos, seconds, usd, note}` adds the videos and stores the sale (`muse:sales`). The seconds are only for the estimate; they don't limit the customer.
+- **Email:** `GET /api/health/topup` (public, no numbers) says `"credits":"topup"` when the status is `now`. A UptimeRobot keyword monitor emails the owner.
+- The tracker looks for running videos every 5 s while there are any, otherwise once a minute (Upstash free limit: 500,000 requests a month).
+
 ## Retry rules
 Main rule: **never repeat anything that could charge twice or add something twice.** Helper: `retry.js` (growing waits).
 

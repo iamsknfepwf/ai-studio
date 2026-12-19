@@ -96,6 +96,7 @@ const httpApi = {
   setUserStatus(id, status) { return this.call("PATCH", `/users/${id}`, { status }); },
   giveBack(videoId, note) { return this.call("POST", `/videos/${videoId}/give-back`, { note }); },
   recordTopup(t) { return this.call("POST", "/credits/topups", t); },
+  recordSale(id, s) { return this.call("POST", `/users/${id}/sales`, s); },
   saveSettings(s) { return this.call("PUT", "/settings", s); },
   refreshBalance() { return this.call("POST", "/credits/refresh"); },
 };
@@ -223,6 +224,7 @@ const demoApi = (() => {
     return {
       users, videos,
       topups: db.topups.map((t) => ({ ...t })),
+      sales: (db.sales || []).map((x) => ({ ...x })),
       audit: db.audit.map((a) => ({ ...a })),
       kie: { balance: db.kie.balance - studioCredits, checkedAt: db.kie.checkedAt },
       settings: { keepMinutes: 60, ...db.settings },
@@ -272,6 +274,13 @@ const demoApi = (() => {
       setLeft(u, before + 1);
       const row = db.videos.find((x) => x.id === videoId); if (row) row.givenBack = true;
       log("videos", "Video given back", u.name, `${videoId} · ${n0(before)} → ${n0(before + 1)} videos${note ? ` · “${note}”` : ""}`);
+      save(); return view();
+    },
+    async recordSale(id, { videos, seconds, usd, note }) {
+      const u = user(id), before = getLeft(u);
+      setLeft(u, before + videos); u.planSeconds = seconds;
+      (db.sales ||= []).push({ id: "s" + now(), at: now(), userId: id, videos, seconds, usd, note });
+      log("allowance", "Sale recorded", u.name, `${videos} videos of ${seconds}s · ${money(usd)} · ${n0(before)} → ${n0(before + videos)} videos${note ? ` · “${note}”` : ""}`);
       save(); return view();
     },
     async recordTopup({ credits, usd, note }) {
@@ -334,7 +343,7 @@ function stats(d = state.data) {
     creditsToday: creditsSince(today), credits7: creditsSince(t - 7 * DAY), credits30: creditsSince(t - 30 * DAY),
     perDay7, daysLeft: perDay7 > 0 ? d.kie.balance / perDay7 : null,
     balanceVideos: Math.floor(d.kie.balance / d.settings.creditsPerVideo),
-    allocated, allocatedCredits: allocated * d.settings.creditsPerVideo,
+    allocated, allocatedCredits: Math.round(getPlan(d).needed),
     costPerCredit, avgCredits, avgCostPerVideo: avgCredits * costPerCredit,
     totalTopupCredits, totalTopupUsd, allUsed,
     expectedBalance: totalTopupCredits - allUsed,
@@ -522,18 +531,94 @@ const endAt = (v) => v.timestamps.completedAt || v.timestamps.failedAt;
 function tile(label, value, foot = "", extra = "") {
   return `<div class="tile ${extra}"><div class="tile-label">${label}</div><div class="tile-value">${value}</div>${foot ? `<div class="tile-foot">${foot}</div>` : ""}</div>`;
 }
+const getPlan = (d = state.data) => StudioForecast.plan(d, now());
+const usdFor = (credits) => money(credits * stats().costPerCredit);
+// One sentence each: what to do, and why.
+function planText(p) {
+  const x = `${n0(p.amount)} credits (≈ ${usdFor(p.amount)})`;
+  const why = p.runOutAt ? `At the current pace the balance runs out around ${fmtDate(p.runOutAt)}.` : "";
+  if (p.status === "now") return ["bad", `Top up now: ${x}`, why || `The balance (${n0(p.balance)} credits) is too low for the next full-length video.`];
+  if (p.status === "soon") return ["warn", p.topUpBy ? `Top up ${x} by ${fmtDate(p.topUpBy)}` : `${n0(p.missing)} credits short for the videos you've sold`, why || "There's no recent usage yet, so the date can't be worked out."];
+  if (p.missing) return ["ok", `Fine for now. Next top-up by ${fmtDate(p.topUpBy)}`, why];
+  return ["ok", p.videosLeft ? "No top-up needed" : "No sold videos waiting", p.videosLeft ? "The balance covers every video you've sold." : "Record a sale to see what it needs."];
+}
 function alertsHTML(s) {
   const d = state.data, out = [];
   if (d.settings.paused) out.push(`<div class="alert warn">${ICONS.warn}<div><b>Generation is paused.</b> Users can't start new videos. Turn it back on in Settings.</div></div>`);
   if (d.kie.balance < d.settings.lowBalanceAlert) out.push(`<div class="alert bad">${ICONS.warn}<div><b>kie.ai balance is low:</b> ${n0(d.kie.balance)} credits (alert at ${n0(d.settings.lowBalanceAlert)}). Top up on kie.ai, then record it under kie.ai credits.</div></div>`);
-  if (s.allocatedCredits > d.kie.balance) out.push(`<div class="alert warn">${ICONS.warn}<div><b>Over-allocated:</b> users have ${n0(s.allocated)} videos left (≈ ${n0(s.allocatedCredits)} credits) but the kie.ai balance covers about ${n0(s.balanceVideos)}. Top up or lower allowances.</div></div>`);
-  if (s.daysLeft != null && s.daysLeft < 7) out.push(`<div class="alert warn">${ICONS.warn}<div><b>About ${Math.max(0, Math.floor(s.daysLeft))} days of credits left</b> at the last 7 days' pace (${n0(s.perDay7)} credits/day).</div></div>`);
+  const p = getPlan(d), [cls, head, why] = planText(p);
+  if (p.status !== "ok") out.push(`<div class="alert ${cls}">${ICONS.warn}<div><b>${esc(head)}.</b> ${esc(why)} <a class="link-btn" href="#/plan">Open the planner</a></div></div>`);
   if (!out.length) out.push(`<div class="alert ok">${ICONS.ok}<div><b>All good.</b> Balance covers every allocated video and generation is running.</div></div>`);
   return `<div class="alerts">${out.join("")}</div>`;
 }
 
 // ═════════ Pages ═════════
+function renderPlan() {
+  const d = state.data, p = getPlan(d), [cls, head, why] = planText(p);
+  charts.length = 0;
+  const chart = p.perDay > 0 && p.missing;
+  if (chart) {
+    const len = Math.min(60, Math.max(7, Math.ceil(p.daysLeft) + 3)), t0 = startOfDay(now());
+    const rows = () => Array.from({ length: len }, (_, i) => ({ day: t0 + i * DAY, left: Math.max(0, p.balance - p.perDay * i) }));
+    charts.push({ id: "chPlan", draw: (el) => lineChart(el, rows(), "left", "var(--c-credit)", "Estimated credits left"), rows, cols: [{ key: "left", label: "Estimated credits left" }] });
+  }
+  const sales = [...(d.sales || [])].sort((a, b) => b.at - a.at);
+  const byId = (id) => d.users.find((u) => u.id === id) || { id, name: "Unknown", email: "" };
+  const rows = p.users.filter((u) => u.left).sort((a, b) => b.needed - a.needed);
+  return `
+    <section class="panel hero-tile">
+      <div class="alert ${cls}">${cls === "ok" ? ICONS.ok : ICONS.warn}<div><b style="font-size:16px">${esc(head)}</b><br>${esc(why)}</div></div>
+      <div class="d-actions" style="margin-top:14px">
+        ${p.missing ? `<a class="btn primary" href="https://kie.ai/billing" target="_blank" rel="noopener">Top up on kie.ai</a>` : ""}
+        <button class="btn" id="addTopup">I topped up: record it</button>
+        <button class="btn" id="refreshBal">${ICONS.refresh}Refresh balance</button>
+      </div>
+    </section>
+    <div class="grid g-4">
+      ${tile("kie.ai balance", `${n0(p.balance)}<small>credits</small>`, `= ${n0(Math.floor(p.balance / StudioForecast.CREDITS_PER_SECOND))} seconds of video`)}
+      ${tile("Needed for sold videos", `${n0(p.needed)}<small>credits</small>`, `${n0(p.videosLeft)} videos still to make`)}
+      ${tile("Missing for all of them", p.missing ? `${n0(p.missing)}<small>credits</small>` : "0", p.missing ? `≈ ${usdFor(p.missing)} to cover everything sold` : "fully covered")}
+      ${tile("Used per day", p.perDay ? `${n0(p.perDay)}<small>credits</small>` : "—", p.perDay ? `${n0(p.sample)} video${p.sample === 1 ? "" : "s"} in the last${p.days < 1.5 ? "day" : Math.round(p.days) + " days"}${p.sample < 10 ? ", rough estimate" : ""}` : "no videos in the last 7 days")}
+    </div>
+    ${chart ? chartPanel("chPlan", "When credits run out", `Estimate: ${n0(p.perDay)} credits a day, without a top-up`) : ""}
+    <section class="panel">
+      <div class="panel-head"><div><h3>Customers with videos left</h3><p>Seconds × 6 = credits per video. After 5 videos, their real average is used.</p></div></div>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Customer</th><th class="num">Videos left</th><th class="num">Seconds each</th><th class="num">Credits needed</th><th class="num">Videos / day</th><th class="num">Done in</th></tr></thead>
+      <tbody>${rows.length ? rows.map((u) => `<tr class="clickable" data-user="${esc(u.id)}"><td>${userCell(byId(u.id))}</td><td class="num">${n0(u.left)}</td><td class="num">${Math.round(u.seconds * 10) / 10}${u.measured ? " avg" : ""}</td><td class="num">${n0(u.needed)}</td><td class="num">${u.videosPerDay ? u.videosPerDay.toFixed(1) : "—"}</td><td class="num">${u.daysToFinish ? `~${n0(Math.ceil(u.daysToFinish))} days` : "—"}</td></tr>`).join("") : `<tr class="empty-row"><td colspan="6">Nobody has videos left.</td></tr>`}</tbody></table></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><div><h3>Sales</h3><p>${n0(sales.reduce((s, x) => s + x.videos, 0))} videos sold for ${money(sales.reduce((s, x) => s + x.usd, 0))}</p></div></div>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Customer</th><th class="num">Videos</th><th class="num">Seconds each</th><th class="num">Paid</th><th class="num">Est. credit cost</th><th class="num">Est. profit</th><th>Note</th></tr></thead>
+      <tbody>${sales.length ? sales.map((x) => { const cost = x.videos * x.seconds * StudioForecast.CREDITS_PER_SECOND * stats().costPerCredit; return `<tr><td class="when">${esc(fmtDate(x.at))}<small>${esc(fmtTime(x.at))}</small></td><td>${esc(byId(x.userId).name)}</td><td class="num">${n0(x.videos)}</td><td class="num">${x.seconds}</td><td class="num">${money(x.usd)}</td><td class="num">${money(cost)}</td><td class="num">${money(x.usd - cost)}</td><td class="dim">${esc(x.note || "")}</td></tr>`; }).join("") : `<tr class="empty-row"><td colspan="8">No sales recorded yet.</td></tr>`}</tbody></table></div>
+    </section>`;
+}
+function saleDialog() {
+  const users = state.data.users.filter((u) => u.status === "active");
+  if (!users.length) return toast("Add the customer first, under Users", "warn");
+  openDialog(`
+    <h3>Record a sale</h3><p>Adds the videos to the customer's account and updates the top-up plan.</p>
+    <div class="form-row"><label for="slUser">Customer</label><select class="select" id="slUser" name="user">${users.map((u) => `<option value="${esc(u.id)}">${esc(u.name)} · ${n0(u.videosLeft)} left</option>`).join("")}</select></div>
+    <div class="form-row"><label for="slVideos">Videos sold</label><input class="field" id="slVideos" name="videos" type="number" min="1" max="100000" step="1" required placeholder="e.g. 300"></div>
+    <div class="form-row"><label for="slSec">Seconds per video</label><input class="field" id="slSec" name="seconds" type="number" min="4" max="30" step="1" value="30" required><small>Used for the estimate. The customer can still choose any length up to 30 s.</small></div>
+    <div class="form-row"><label for="slUsd">Amount paid (USD)</label><input class="field" id="slUsd" name="usd" type="number" min="0" step="0.01" required placeholder="e.g. 450"></div>
+    <div class="preview-line" id="slPreview"></div>
+    <div class="form-row"><label for="slNote">Note (optional)</label><input class="field" id="slNote" name="note" maxlength="140"></div>
+    <div class="form-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn primary">Record sale</button></div>`,
+    async (fd) => {
+      const id = fd.get("user");
+      state.data = await state.api.recordSale(id, { videos: parseInt(fd.get("videos"), 10), seconds: parseInt(fd.get("seconds"), 10), usd: parseFloat(fd.get("usd")), note: String(fd.get("note") || "").trim() });
+      toast("Sale recorded", "ok"); rerender();
+    });
+  const upd = () => {
+    const v = parseInt($("#slVideos").value, 10) || 0, s = parseInt($("#slSec").value, 10) || 0, paid = parseFloat($("#slUsd").value);
+    const credits = v * s * StudioForecast.CREDITS_PER_SECOND, cost = credits * stats().costPerCredit;
+    $("#slPreview").innerHTML = credits ? `Needs <b>${n0(credits)}</b> kie.ai credits ≈ <b>${money(cost)}</b>${paid >= 0 ? ` · profit ≈ <b>${money(paid - cost)}</b>` : ""}` : "Enter the number of videos to see the credits needed.";
+  };
+  ["slVideos", "slSec", "slUsd"].forEach((id) => $("#" + id).addEventListener("input", upd)); upd();
+}
+
 const PAGES = {
+  plan: { title: "Top-up planner", sub: () => `Balance checked ${ago(state.data.kie.checkedAt)}`, render: renderPlan },
   overview: { title: "Overview", sub: () => `Updated ${fmtTime(now())}`, render: renderOverview },
   videos: { title: "Videos", sub: () => "Every video with exact timings, status and kie.ai credits", render: renderVideos },
   users: { title: "Users", sub: () => "Video allowances and access", render: renderUsers },
@@ -571,7 +656,7 @@ function renderOverview() {
         <div class="panel-head"><div><h3>Allowances vs balance</h3><p>Can kie.ai credits cover what users can still make?</p></div></div>
         <dl class="kv" style="margin-bottom:14px">
           <dt>Videos users have left</dt><dd>${n0(s.allocated)}</dd>
-          <dt>Credits needed (≈ ${n0(d.settings.creditsPerVideo)} each)</dt><dd>${n0(s.allocatedCredits)}</dd>
+          <dt>Credits needed for them</dt><dd>${n0(s.allocatedCredits)}</dd>
           <dt>kie.ai balance</dt><dd>${n0(d.kie.balance)}</dd>
           <dt>Spare after all allowances</dt><dd style="color:${d.kie.balance - s.allocatedCredits < 0 ? "var(--danger)" : "#53c556"}">${n0(d.kie.balance - s.allocatedCredits)}</dd>
         </dl>
@@ -772,6 +857,8 @@ function renderSettings() {
     <section class="panel">
       <div class="panel-head"><div><h3>kie.ai credits</h3><p>Used for estimates and alerts</p></div></div>
       <div class="setting"><div class="setting-text"><b>Low-balance alert</b><small>Warn on the dashboard when the kie.ai balance drops below this many credits.</small></div><input class="field" id="setLow" type="number" min="0" step="100" value="${st.lowBalanceAlert}"></div>
+      <div class="setting"><div class="setting-text"><b>Ask for a top-up this early (days)</b><small>How many days before credits run out you want to be warned.</small></div><input class="field" id="setLead" type="number" min="0" max="30" value="${st.leadDays ?? 3}"></div>
+      <div class="setting"><div class="setting-text"><b>Top-up should last (days)</b><small>The planner suggests enough credits for about this long, but never more than the videos you've sold need.</small></div><input class="field" id="setCover" type="number" min="1" max="365" value="${st.coverDays ?? 30}"></div>
       <div class="setting"><div class="setting-text"><b>Credits per video (estimate)</b><small>For "videos the balance covers". Muse Video 2.0 = 6 credits per second, so 180 for a 30-second video.</small></div><input class="field" id="setPer" type="number" min="1" value="${st.creditsPerVideo}"></div>
       <div class="setting"><div class="setting-text"><b>kie.ai API key</b><small>Kept on the server only (environment variable <code>KIE_API_KEY</code>), never in the browser.</small></div>${(() => {
         const k = state.demo ? "demo" : state.data.server?.kie;
@@ -988,6 +1075,7 @@ function topupDialog() {
 function setActions() {
   const a = $("#pageActions");
   if (state.page === "videos") a.innerHTML = `<button class="btn sm" id="exportCsv">${ICONS.dl}<span>Export CSV</span></button>`;
+  else if (state.page === "plan") a.innerHTML = `<button class="btn sm primary" id="addSale">${ICONS.plus}<span>Record sale</span></button>`;
   else if (state.page === "users") a.innerHTML = `<button class="btn sm primary" id="addUser">${ICONS.plus}<span>Add user</span></button>`;
   else if (state.page === "credits") a.innerHTML = `<button class="btn sm" id="refreshBal2">${ICONS.refresh}<span>Refresh balance</span></button>`;
   else a.innerHTML = "";
@@ -995,7 +1083,8 @@ function setActions() {
 function sidebarStatus() {
   const d = state.data, s = stats();
   $("#navActive").textContent = s.inProgress ? s.inProgress : "";
-  $("#navCreditAlert").hidden = !(d.kie.balance < d.settings.lowBalanceAlert || s.allocatedCredits > d.kie.balance);
+  $("#navCreditAlert").hidden = !(d.kie.balance < d.settings.lowBalanceAlert);
+  $("#navPlanAlert").hidden = getPlan(d).status === "ok";
   $("#sideStatus").innerHTML = `<b>kie.ai</b> · ${n0(d.kie.balance)} credits<br>${d.settings.paused ? `<span style="color:var(--warn)">Generation paused</span>` : "Generation on"}`;
 }
 function rerender() {
@@ -1077,10 +1166,11 @@ document.addEventListener("click", async (e) => {
   const id = e.target.closest("button")?.id;
   if (id === "addUser") addUserDialog();
   if (id === "addTopup") topupDialog();
+  if (id === "addSale") saleDialog();
   if (id === "refreshBal" || id === "refreshBal2") { state.data = await state.api.refreshBalance(); toast("Balance refreshed from kie.ai", "ok"); rerender(); }
   if (id === "exportCsv") exportCsv();
   if (id === "saveSettings") {
-    const s = { paused: $("#setPaused").checked, defaultAllowance: Math.max(0, parseInt($("#setDefault").value, 10) || 0), lowBalanceAlert: Math.max(0, parseInt($("#setLow").value, 10) || 0), creditsPerVideo: Math.max(1, parseInt($("#setPer").value, 10) || 180), keepMinutes: Math.max(5, parseInt($("#setKeep").value, 10) || 60), autoRetries: Math.min(5, Math.max(0, parseInt($("#setRetries").value, 10) || 0)) };
+    const s = { leadDays: Math.max(0, parseInt($("#setLead").value, 10) || 0), coverDays: Math.max(1, parseInt($("#setCover").value, 10) || 30), paused: $("#setPaused").checked, defaultAllowance: Math.max(0, parseInt($("#setDefault").value, 10) || 0), lowBalanceAlert: Math.max(0, parseInt($("#setLow").value, 10) || 0), creditsPerVideo: Math.max(1, parseInt($("#setPer").value, 10) || 180), keepMinutes: Math.max(5, parseInt($("#setKeep").value, 10) || 60), autoRetries: Math.min(5, Math.max(0, parseInt($("#setRetries").value, 10) || 0)) };
     state.data = await state.api.saveSettings(s); toast("Settings saved", "ok"); rerender();
   }
   if (id === "resetDemo") { if (confirm("Reset all demo data in the admin panel?")) { demoApi.reset(); state.data = await state.api.load(); toast("Demo data reset", "ok"); rerender(); } }
@@ -1139,7 +1229,7 @@ function startLive() {
   addEventListener("storage", async (e) => { if (state.demo && (e.key === demoApi.STUDIO_KEY)) { state.data = await state.api.load(); rerender(); } });
   setInterval(async () => {
     if (!$("#dialog").hidden || !state.data) return;
-    try { state.data = await state.api.load(); if (["overview", "videos"].includes(state.page) && !document.activeElement?.matches("input,select")) rerender(); else sidebarStatus(); } catch {}
+    try { state.data = await state.api.load(); if (["overview", "videos", "plan"].includes(state.page) && !document.activeElement?.matches("input,select")) rerender(); else sidebarStatus(); } catch {}
   }, 15000);
 }
 async function init() {
