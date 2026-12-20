@@ -75,13 +75,13 @@
       if (m.hasImagePrice) m.perImage = r.image;
     }
   }
-  // Names, descriptions, lengths and qualities as the admin set them: { studio: { name, about, maxSeconds, defaultSeconds, off: ["720p"] }, … }
+  // Names, descriptions, lengths and qualities as the admin set them: { studio: { name, about, maxSeconds, defaultSeconds, off: ["720p"], labels: { "720p": "Best" } }, … }
   const BASE = structuredClone(MODELS);
   function applyCatalog(catalog) {
     for (const m of Object.values(MODELS)) {
       const b = BASE[m.id], o = catalog?.[m.id] || {};
       m.name = o.name || b.name; m.about = o.about ?? b.about;
-      m.qualities.forEach((q) => { q.off = !!o.off?.includes(q.id); });
+      m.qualities.forEach((q) => { q.off = !!o.off?.includes(q.id); q.label = o.labels?.[q.id] || q.id; });
       const on = m.qualities.filter((q) => !q.off);
       m.defaultQuality = on.some((q) => q.id === b.defaultQuality) ? b.defaultQuality : (on[0] || m.qualities[0]).id;
       if (!m.duration) continue;

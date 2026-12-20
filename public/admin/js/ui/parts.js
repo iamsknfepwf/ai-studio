@@ -32,7 +32,7 @@ function alertsHTML(s) {
   const off = (d.settings.modelsOff || []).map((m) => MODELS[m]?.name).filter(Boolean);
   if (off.length) {
     const auto = d.audit.find((a) => a.action === "Model switched off" && off.includes(a.target));
-    out.push(`<div class="alert warn">${ICONS.warn}<div><b>${esc(off.join(", "))} ${off.length > 1 ? "are" : "is"} switched off.</b> ${auto ? esc(auto.detail) : "Customers can't use it. Turn it on in Models & prices."}</div></div>`);
+    out.push(`<div class="alert warn">${ICONS.warn}<div><b>${esc(off.join(", "))} ${off.length > 1 ? "are" : "is"} switched off.</b> ${auto ? esc(auto.detail) : "Customers can't use it. Enable it in Models & pricing."}</div></div>`);
   }
   for (const u of d.users) if (u.credits && u.status === "active") {
     const left = u.credits.endsAt - now();

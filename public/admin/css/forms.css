@@ -2,7 +2,6 @@
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
 .form-grid .wide { grid-column: 1 / -1; }
 .form-row textarea.field { height: auto; min-height: 64px; padding: 10px 12px; line-height: 1.5; resize: vertical; }
-.must { color: var(--a-soft); }
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
 .swatch { display: grid; justify-items: center; gap: 6px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .swatch i { width: 44px; height: 28px; border-radius: 8px; background: var(--grad); }
@@ -17,10 +16,12 @@
 .model-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .model-head h3 { font-size: 15px; font-weight: 600; } .model-head p { font-size: 12px; color: var(--faint); }
 .model-head .toggle { margin-left: auto; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
-.price-row { display: flex; flex-wrap: wrap; gap: 12px; }
-.price-box { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-2); min-width: 170px; }
-.price-box > span { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 600; }
-.price-box small { font-size: 11.5px; color: var(--faint); }
-.price-box .field { width: 100%; background: var(--surface); }
+.form-grid.g4 { grid-template-columns: 1.2fr 1.6fr .7fr .7fr; }
+.rates { margin-top: 16px; border-radius: 10px; background: transparent; }
+.rates .tbl td { padding: 9px 14px; } .rates .tbl th { background: var(--bg-2); }
+.rates .field { height: 34px; background: var(--bg-2); } .rates [data-label] { width: 100%; min-width: 130px; } .rates [data-rate] { width: 92px; text-align: right; font-family: var(--mono); }
+.rates .neg { color: var(--danger); } .rates .pos { color: #53c556; }
+.tag { font: 500 11px var(--mono); padding: 3px 8px; border-radius: 6px; color: var(--muted); background: var(--surface-3); }
+.unsaved { margin-right: auto; font-size: 12.5px; color: var(--warn); visibility: hidden; } .save-bar.is-dirty .unsaved { visibility: visible; }
 .save-bar { position: sticky; bottom: 0; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 12px 0; background: linear-gradient(transparent, var(--bg) 35%); }
-@media (max-width: 720px) { .form-grid { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .form-grid, .form-grid.g4 { grid-template-columns: 1fr; } }

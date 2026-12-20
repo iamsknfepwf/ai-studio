@@ -1,27 +1,28 @@
 // Model, shape, length and 'continue this video'.
 import { MODELS, $, esc, toast, ratioBox } from "../core/format.js";
 import { M, state, els, pickModel } from "../core/state.js";
+import { site } from "../core/site.js";
 import { updateEstimate, updateHint } from "./generate.js";
 
 // ═════════ Composer: ratio & duration ═════════
 const unit = (m) => (m.kind === "image" ? "image" : "sec");
 function renderModels() {
   const ids = state.me?.models || ["studio"];
-  els.modelLabel.textContent = `${M.name} · ${state.quality}`;
+  els.modelLabel.textContent = `${M.name} · ${M.qualities.find((q) => q.id === state.quality).label}`;
   els.modelPop.innerHTML = ids.map((id) => {
     const m = MODELS[id]; if (!m) return "";
     return `<div class="model-opt ${m === M ? "is-on" : ""}">
       <div class="model-text"><b>${esc(m.name)}</b><small>${esc(m.about)}</small></div>
-      <div class="model-q">${m.qualities.filter((q) => !q.off).map((q) => `<button type="button" data-model="${m.id}" data-q="${q.id}" class="${m === M && q.id === state.quality ? "is-on" : ""}" aria-pressed="${m === M && q.id === state.quality}"><span>${q.id}</span><small>${q.rate} / ${unit(m)}</small></button>`).join("")}</div>
+      <div class="model-q">${m.qualities.filter((q) => !q.off).map((q) => `<button type="button" data-model="${m.id}" data-q="${q.id}" class="${m === M && q.id === state.quality ? "is-on" : ""}" aria-pressed="${m === M && q.id === state.quality}"><span>${esc(q.label)}</span><small>${q.rate} / ${unit(m)}</small></button>`).join("")}</div>
     </div>`;
-  }).join("") + `<div class="model-note">Prices in credits. Failed generations are free.</div>`;
+  }).join("") + (site.modelsNote ? `<div class="model-note">${esc(site.modelsNote)}</div>` : "");
 }
 function setModel(id, quality) {
   pickModel(id);
   state.quality = M.qualities.some((q) => q.id === quality && !q.off) ? quality : M.defaultQuality;
   if (state.continueFrom && !M.canContinue) clearContinue();
   const video = M.kind === "video";
-  $("#durGroup").hidden = !video; $("#soundBadge").hidden = !video;
+  $("#durGroup").hidden = !video; $("#soundBadge").hidden = !video || !site.soundLabel;
   if (video) {
     const D = M.duration;
     els.durRange.min = D.min; els.durRange.max = D.max;
@@ -33,8 +34,8 @@ function setModel(id, quality) {
 }
 function setPlaceholder() {
   els.prompt.placeholder = state.continueFrom ? "Describe what happens next in the previous video…"
-    : M.kind === "image" ? "Describe your image, or add one and say what to change…"
-    : "Describe your video — scene, action, camera, dialogue… Type @ to use a reference";
+    : M.kind === "image" ? site.promptImage
+    : site.promptVideo;
 }
 els.modelPop.addEventListener("click", (e) => {
   const b = e.target.closest("[data-model]"); if (!b) return;

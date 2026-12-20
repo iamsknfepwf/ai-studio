@@ -50,7 +50,7 @@
   </div>
 </header>
 
-<!-- Message from the owner (admin → My website) -->
+<!-- Message from the owner (admin → Website) -->
 <div class="notice" id="notice" role="status" hidden></div>
 
 <!-- ───────────── Gallery ───────────── -->
@@ -94,8 +94,7 @@
   <!-- Prompt -->
   <div class="prompt-wrap" id="promptWrap">
     <div class="prompt-hl" id="promptHl" aria-hidden="true"></div>
-    <textarea id="prompt" rows="2" maxlength="32000" spellcheck="true"
-      placeholder="Describe your video — scene, action, camera, dialogue… Type @ to use a reference"></textarea>
+    <textarea id="prompt" rows="2" maxlength="32000" spellcheck="true"></textarea>
     <div class="mention-menu" id="mentionMenu" role="listbox" hidden></div>
   </div>
 
@@ -106,7 +105,7 @@
         <input type="file" id="fileInput" multiple
           accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,audio/wav,audio/x-wav,audio/mpeg,audio/mp3,audio/ogg,audio/flac,audio/x-flac,audio/mp4,audio/x-m4a,audio/m4a">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-        <span class="ctrl-label">Reference</span>
+        <span class="ctrl-label" id="siteReference"></span>
       </label>
 
       <div class="ctrl-group model-group">
@@ -146,14 +145,14 @@
 
       <span class="badge-fixed" id="soundBadge" title="Every video includes sound">
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
-        Sound
+        <span id="siteSound"></span>
       </span>
     </div>
 
     <div class="controls-right">
       <span class="estimate" id="estimate"></span>
       <button class="generate" id="generateBtn">
-        <span class="generate-label">Generate</span>
+        <span class="generate-label" id="siteGenerate"></span>
         <kbd>Ctrl ↵</kbd>
       </button>
     </div>
@@ -193,7 +192,7 @@
     <label class="auth-field"><span>Email</span><input type="email" id="authEmail" name="email" autocomplete="username" required></label>
     <label class="auth-field"><span>Password</span><input type="password" id="authPass" name="password" autocomplete="current-password" required></label>
     <div class="auth-err" id="authErr"></div>
-    <button class="generate auth-btn" type="submit"><span class="generate-label">Sign in</span></button>
+    <button class="generate auth-btn" type="submit"><span class="generate-label" id="siteSignButton"></span></button>
     <p class="auth-help" data-contact hidden></p>
   </form>
 </div>

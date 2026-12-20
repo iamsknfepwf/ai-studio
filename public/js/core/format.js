@@ -45,6 +45,7 @@ function fmtBytes(b) {
 const fmtN = (n) => Number(n || 0).toLocaleString();
 const fmtCredits = (n) => `${fmtN(n)} credit${n === 1 ? "" : "s"}`;
 const modelOf = (v) => MODELS[v.model] || MODELS.studio;
+const qualityOf = (v) => { const id = v.quality || "720p"; return modelOf(v).qualities.find((q) => q.id === id)?.label || id; }; // the owner's label
 const noun = (v) => modelOf(v).kind; // "video" or "image"
 const Noun = (v) => (noun(v) === "image" ? "Image" : "Video");
 
@@ -67,4 +68,4 @@ const ratioCss = (v) => {
   return /^\d+:\d+$/.test(v.ratio) ? v.ratio.replace(":", " / ") : "16 / 9";
 };
 
-export { C, MODELS, quote, applyRates, applyCatalog, KINDS, LABEL, $, $$, esc, uid, now, isActive, fmtDateTime, fmtDur, fmtElapsed, fmtBytes, fmtN, fmtCredits, modelOf, noun, Noun, toast, ratioBox, ratioCss };
+export { C, MODELS, quote, applyRates, applyCatalog, KINDS, LABEL, $, $$, esc, uid, now, isActive, fmtDateTime, fmtDur, fmtElapsed, fmtBytes, fmtN, fmtCredits, modelOf, qualityOf, noun, Noun, toast, ratioBox, ratioCss };

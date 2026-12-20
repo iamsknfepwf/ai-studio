@@ -1,4 +1,4 @@
-// What the owner can change in admin → My website and admin → Models, with the original values.
+// What the owner can change in admin → Website and admin → Models & pricing, with the original values.
 const { BASE } = require("../../public/shared/models");
 const { httpErr } = require("../lib/http");
 
@@ -11,6 +11,10 @@ const DEFAULT_SITE = {
   notice: "", contact: "",
   pausedText: "Generation is paused right now. Please try again later.",
   noCreditsText: "No credits left. Ask your admin to add more.",
+  generateLabel: "Generate", referenceLabel: "Reference", soundLabel: "Sound", signButton: "Sign in",
+  modelsNote: "Prices in credits. Failed generations are free.",
+  promptVideo: "Describe your video: scene, action, camera, dialogue… Type @ to use a reference",
+  promptImage: "Describe your image, or add one and say what to change…",
   ideas: [
     "Golden hour drone shot over a misty mountain lake, slow push in, birds crossing the frame",
     "A street chef flips noodles in a busy night market, sizzling sounds, handheld close-up",
@@ -18,49 +22,53 @@ const DEFAULT_SITE = {
     "Product shot: a glass perfume bottle rotating on black marble, soft studio light, slow motion splash",
   ],
 };
-// Longest text for each box; "must" = can't be empty
-const SITE_RULES = { name: [40, "must"], tagline: [60], headline: [60, "must"], headlineColor: [60], intro: [240], signTitle: [60, "must"], signText: [160], notice: [240], contact: [120], pausedText: [200, "must"], noCreditsText: [200, "must"] };
+// Longest text for each box. Not a business rule — just high enough that an accidental giant
+// paste can't bloat the database or break the page; every box is otherwise free text.
+const MAXLEN = 2000;
+const SITE_RULES = { name: [MAXLEN], tagline: [MAXLEN], headline: [MAXLEN], headlineColor: [MAXLEN], intro: [MAXLEN], signTitle: [MAXLEN], signText: [MAXLEN], notice: [MAXLEN], contact: [MAXLEN], pausedText: [MAXLEN], noCreditsText: [MAXLEN],
+  generateLabel: [MAXLEN], referenceLabel: [MAXLEN], soundLabel: [MAXLEN], signButton: [MAXLEN], modelsNote: [MAXLEN], promptVideo: [MAXLEN], promptImage: [MAXLEN] };
 
 const DEFAULT_CATALOG = {
-  studio: { name: "Studio Video", about: "Best value, with sound", maxSeconds: 30, defaultSeconds: 10, off: [] },
-  pro: { name: "HappyWan", about: "Up to real 1080p, with sound", maxSeconds: 45, defaultSeconds: 10, off: [] },
-  picture: { name: "Seedream 5.5", about: "Images and image editing", off: [] },
+  studio: { name: "Studio Video", about: "Best value, with sound", maxSeconds: 30, defaultSeconds: 10, off: [], labels: {} },
+  pro: { name: "HappyWan", about: "Up to real 1080p, with sound", maxSeconds: 45, defaultSeconds: 10, off: [], labels: {} },
+  picture: { name: "Seedream 5.5", about: "Images and image editing", off: [], labels: {} },
 };
 // Only the admin sees these.
 const REAL_NAMES = { studio: "Muse 2", pro: "HappyWan", picture: "Seedream 5.5" };
 
+// Every piece of text below is entirely the owner's choice, including a model's name,
+// description and quality labels — nothing here checks the wording against reality.
+// What IS enforced is physical: a duration range outside what the real pipeline (kie.ai)
+// can generate would simply fail every time, so that range alone is kept to what works.
 const text = (x, max) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
 function cleanSite(b, cur) {
   const next = { ...cur };
-  for (const [k, [max, must]] of Object.entries(SITE_RULES)) {
+  for (const [k, [max]] of Object.entries(SITE_RULES)) {
     if (b?.[k] == null) continue;
     next[k] = text(b[k], max);
-    if (must && !next[k]) throw httpErr(400, "Please fill in every box marked with *");
   }
   if (b?.theme != null) { if (!THEMES.includes(b.theme)) throw httpErr(400, "Unknown colour"); next.theme = b.theme; }
-  if (Array.isArray(b?.ideas)) next.ideas = b.ideas.map((x) => text(x, 300)).filter(Boolean).slice(0, 4);
+  if (Array.isArray(b?.ideas)) next.ideas = b.ideas.map((x) => text(x, 300)).slice(0, 4);
   return next;
 }
 function cleanCatalog(b, cur) {
   const next = structuredClone(cur);
   for (const id of Object.keys(next)) {
     const x = b?.[id], m = next[id], D = BASE[id].duration; if (!x) continue;
-    if (x.name != null) m.name = text(x.name, 40);
-    if (!m.name) throw httpErr(400, "Give every model a name");
-    if (x.about != null) m.about = text(x.about, 80);
-    if (Array.isArray(x.off)) {
-      m.off = BASE[id].qualities.map((q) => q.id).filter((q) => x.off.includes(q));
-      if (m.off.length === BASE[id].qualities.length) throw httpErr(400, `${m.name}: keep at least one quality on, or switch the whole model off`);
-    }
+    if (x.name != null) m.name = text(x.name, MAXLEN);
+    if (x.about != null) m.about = text(x.about, MAXLEN);
+    const all = BASE[id].qualities.map((q) => q.id);
+    if (x.labels) m.labels = Object.fromEntries(all.map((q) => [q, text(x.labels[q] ?? m.labels?.[q], MAXLEN)]).filter(([q, l]) => l && l !== q));
+    if (Array.isArray(x.off)) m.off = BASE[id].qualities.map((q) => q.id).filter((q) => x.off.includes(q));
     if (!D) continue;
+    // These two numbers pick which real request goes to kie.ai, so they're kept inside what
+    // that model can actually render (its min/max seconds) — the only non-cosmetic limit here.
     const max = Number(x.maxSeconds ?? m.maxSeconds), first = Number(x.defaultSeconds ?? m.defaultSeconds);
-    if (!Number.isInteger(max) || max <= D.min || max > D.max) throw httpErr(400, `${m.name}: the longest video can be ${D.min + 1} to ${D.max} seconds`);
-    if (!Number.isInteger(first) || first < D.min || first > max) throw httpErr(400, `${m.name}: the starting length can be ${D.min} to ${max} seconds`);
+    if (!Number.isInteger(max) || max <= D.min || max > D.max) throw httpErr(400, `${m.name || id}: kie.ai can generate ${D.min + 1} to ${D.max} seconds on this model, so max duration must be in that range`);
+    if (!Number.isInteger(first) || first < D.min || first > max) throw httpErr(400, `${m.name || id}: default duration must be ${D.min} to ${max} seconds (kie.ai's own range for this model)`);
     m.maxSeconds = max; m.defaultSeconds = first;
   }
-  const names = Object.values(next).map((m) => m.name.toLowerCase());
-  if (new Set(names).size !== names.length) throw httpErr(400, "Two models can't have the same name");
   return next;
 }
 // Saved values on top of the originals, so new boxes always have something in them.

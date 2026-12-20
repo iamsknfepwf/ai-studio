@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────
 //  Settings for the customer app. Names, texts and colours come from
-//  admin → My website; models and prices from admin → Models.
+//  admin → Website; models and prices from admin → Models & pricing.
 // ─────────────────────────────────────────────────────────────
 window.STUDIO_CONFIG = {
   apiBase: "/api",

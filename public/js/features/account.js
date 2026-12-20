@@ -31,7 +31,7 @@ function applyPlan() {
   $("#accPlan").textContent = until;
   applyRates(me.rates); applyCatalog(me.catalog); applySite(me.site);
   // Redraw the controls only if the models or prices changed
-  const models = me.models || ["studio"], key = models.join() + JSON.stringify([me.rates, me.catalog]);
+  const models = me.models || ["studio"], key = models.join() + JSON.stringify([me.rates, me.catalog, me.site]);
   if (key === state.planKey) return;
   state.planKey = key;
   const [id, q] = state.savedModel || [M.id, state.quality]; state.savedModel = null;

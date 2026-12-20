@@ -5,7 +5,7 @@ import { updateVideoTable, exportCsv } from "./pages/videos.js";
 import { filteredUsers, usersTable } from "./pages/users.js";
 import { closeDrawer, showVideo, showUser } from "./ui/drawer.js";
 import { siteForm, readSite, updatePreview } from "./pages/site.js";
-import { modelsForm, readModels } from "./pages/models.js";
+import { modelsForm, readModels, updateMargin } from "./pages/models.js";
 import { closeDialog, weekDialog, adjustDialog, addUserDialog, passwordDialog, editUserDialog, adminPasswordDialog, kieKeyDialog, topupDialog } from "./ui/dialogs.js";
 import { rerender } from "./router.js";
 
@@ -13,7 +13,11 @@ async function save(changes, done) {
   try { state.data = await state.api.saveSettings(changes); } catch (err) { return toast(err.message, "err"); }
   toast(done, "ok"); rerender();
 }
+// "Unsaved changes" next to the Save button
+const dirty = () => $(".save-bar")?.classList.add("is-dirty");
 document.addEventListener("input", (e) => {
+  if (e.target.closest("#page .panel")) dirty();
+  if (e.target.matches("[data-rate]")) updateMargin(e.target);
   if (e.target.matches("[data-site]")) updatePreview();
   if (e.target.id === "vSearch") { state.vf.q = e.target.value; updateVideoTable(); }
   if (e.target.id === "uSearch") { state.uf.q = e.target.value; $("#uTable").innerHTML = usersTable(filteredUsers()); }
@@ -41,7 +45,7 @@ document.addEventListener("click", async (e) => {
     toast("Credits ended", "ok"); return rerender();
   }
   const sw = e.target.closest("#siteTheme [data-theme]");
-  if (sw) { $$("#siteTheme button").forEach((b) => { b.classList.toggle("is-on", b === sw); b.setAttribute("aria-pressed", b === sw); }); return updatePreview(); }
+  if (sw) { $$("#siteTheme button").forEach((b) => { b.classList.toggle("is-on", b === sw); b.setAttribute("aria-pressed", b === sw); }); dirty(); return updatePreview(); }
   const eu = e.target.closest("[data-edit-user]"); if (eu) return editUserDialog(eu.dataset.editUser);
   const rm = e.target.closest("[data-remove-user]");
   if (rm) {
@@ -77,10 +81,10 @@ document.addEventListener("click", async (e) => {
   if (id === "addTopup") topupDialog();
   if (id === "changeAdminPw") adminPasswordDialog();
   if (id === "changeKieKey") kieKeyDialog();
-  if (id === "siteOriginal") { $("#page").innerHTML = siteForm(state.data.defaults.site); toast("The original texts are in the boxes. Press Save to use them"); }
-  if (id === "modelsOriginal") { $("#page").innerHTML = modelsForm(state.data.defaults.catalog); toast("The original names and lengths are in the boxes. Press Save to use them"); }
-  if (id === "saveSite") save({ site: readSite() }, "Saved. Customers see it now");
-  if (id === "saveModels") save(readModels(), "Saved. Customers see it now");
+  if (id === "siteOriginal") { $("#page").innerHTML = siteForm(state.data.defaults.site); dirty(); toast("Defaults loaded. Save to apply"); }
+  if (id === "modelsOriginal") { $("#page").innerHTML = modelsForm(state.data.defaults.catalog); dirty(); toast("Defaults loaded. Save to apply"); }
+  if (id === "saveSite") save({ site: readSite() }, "Changes published");
+  if (id === "saveModels") save(readModels(), "Changes published");
   if (id === "refreshBal" || id === "refreshBal2") { state.data = await state.api.refreshBalance(); toast("Balance refreshed from kie.ai", "ok"); rerender(); }
   if (id === "exportCsv") exportCsv();
   if (id === "saveSettings") {

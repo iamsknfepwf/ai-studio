@@ -22,7 +22,7 @@ async function snapshot() {
     removed: Object.fromEntries(users.filter((u) => u.status === "removed").map((u) => [u.id, u.name])),
     defaults: { site: DEFAULT_SITE, catalog: DEFAULT_CATALOG }, realNames: REAL_NAMES,
     videos: videos.map((v) => ({ ...v, model: modelOf(v), kie: { ...v.kie, raw: undefined } })),
-    topups, sales, audit: auditList, settings: { ...s, rates: getRates() }, minRates: costs.minRates,
+    topups, sales, audit: auditList, settings: { ...s, rates: getRates() }, minRates: costs.minRates, unitCosts: costs.unitCosts,
     kie: k || { balance: 0, checkedAt: null },
     server: { store: store.kind, kie: kie.configured() ? (kie.isMock() ? "mock" : "configured") : "missing", kieKeyEnd: kie.keyEnd() },
   };

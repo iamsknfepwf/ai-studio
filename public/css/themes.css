@@ -1,4 +1,4 @@
-/* The colours the owner can pick in admin → My website. */
+/* The colours the owner can pick in admin → Website. */
 :root, [data-theme] { --grad: linear-gradient(135deg, var(--g1) 0%, var(--g2) 55%, var(--g3) 100%); }
 :root, [data-theme="violet"] { --accent: #8b5cf6; --accent-2: #d946ef; --accent-3: #f472b6; --g1: #7c3aed; --g2: #c026d3; --g3: #f472b6; --a-light: #a78bfa; --a-soft: #c4b5fd; --range: #a855f7; }
 [data-theme="blue"] { --accent: #3b82f6; --accent-2: #0ea5e9; --accent-3: #22d3ee; --g1: #1d4ed8; --g2: #0284c7; --g3: #22d3ee; --a-light: #60a5fa; --a-soft: #93c5fd; --range: #3b82f6; }

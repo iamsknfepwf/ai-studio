@@ -1,4 +1,4 @@
-// The owner's name, colour and texts on the page (admin → My website).
+// The owner's name, colour and texts on the page (admin → Website).
 import { $, $$, esc } from "./format.js";
 
 let site = window.STUDIO_START.site, shown = "";
@@ -15,6 +15,8 @@ function applySite(next = site) {
   $("#siteHeadline").textContent = site.headline; $("#siteHeadlineColor").textContent = site.headlineColor;
   $("#siteIntro").textContent = site.intro;
   $("#siteSignTitle").textContent = site.signTitle; $("#siteSignText").textContent = site.signText;
+  $("#siteSound").textContent = site.soundLabel; $("#siteReference").textContent = site.referenceLabel; $("#siteSignButton").textContent = site.signButton;
+  if ($("#siteGenerate")) $("#siteGenerate").textContent = site.generateLabel; // not there while something is starting
   $("#notice").textContent = site.notice; $("#notice").hidden = !site.notice;
   $$("[data-contact]").forEach((el) => { el.hidden = !site.contact; el.innerHTML = site.contact ? contactHTML(site.contact) : ""; });
   $("#ideas").innerHTML = site.ideas.map((t, i) => `<button class="idea" data-idea="${i}"><small>Try</small>${esc(t)}</button>`).join("");

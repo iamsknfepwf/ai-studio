@@ -111,7 +111,7 @@ async function generate() {
   } finally {
     state.generating = false;
     els.generate.disabled = false;
-    els.generate.innerHTML = `<span class="generate-label">Generate</span><kbd>Ctrl ↵</kbd>`;
+    els.generate.innerHTML = `<span class="generate-label" id="siteGenerate">${esc(site.generateLabel)}</span><kbd>Ctrl ↵</kbd>`;
   }
 }
 els.generate.addEventListener("click", generate);

@@ -34,8 +34,8 @@ tests/                 server, expiry, recovery (retries), browser, controls (ad
 
 | To change | Open |
 |---|---|
-| Website name, colour, texts, message bar, contact | Admin → My website (no code) |
-| Model names, descriptions, prices, lengths, on/off | Admin → Models & prices (no code) |
+| Branding, texts, button labels, announcement, contact | Admin → Website (no code) |
+| Model names, quality labels, descriptions, prices, durations, on/off | Admin → Models & pricing (no code) |
 | Package, pause, alerts, admin password, kie.ai key | Admin → Settings (no code) |
 | What can be changed there, and the original texts | `src/services/catalog.js` |
 | What kie.ai charges us | `src/kie/costs.js` |
@@ -52,6 +52,18 @@ tests/                 server, expiry, recovery (retries), browser, controls (ad
 - Every saved admin change is signalled to open customer pages at once (`src/services/live.js`); a once-a-minute check is the fallback.
 - Removed customers can't sign in and leave the lists, but their sales and generations stay in the totals.
 
+## Admin → Models & pricing has no business-rule validation on purpose
+Every piece of text (display name, description, quality label) is the owner's wording with no
+fact-check against the real output; prices accept any whole number ≥ 0, including below cost
+(the admin page still shows cost/revenue/margin per row so a loss is visible, never hidden, but
+saving it is never blocked). `src/services/catalog.js` only enforces what is physically true of
+the pipeline itself: a model's max/default duration must stay inside the seconds kie.ai can
+actually render for it (outside that range the request would just fail), and a quality's internal
+id (`720p`, `1080p`, `1K`, `2K` — which real kie.ai call gets made) can't be renamed, only its
+on-screen label. If you ever want the honesty check back (blocking a label that claims a size the
+model doesn't make), it used to live in `catalog.js` as `checkSizes`/`sizesIn` — removed 2026-12-20
+at the owner's explicit request for full control.
+
 ## Rules that must stay
 - The browser never talks to kie.ai. Customers never see provider names, task IDs or our costs, so keep them out of everything in `public/` except `public/admin/`.
 - The CSS files load in a fixed order; keep it.
@@ -64,8 +76,10 @@ tests/                 server, expiry, recovery (retries), browser, controls (ad
 | HappyWan 720p / 1080p | 10 / 20 per second | 20 / 40 per second |
 | Seedream 5.5 1K / 2K | 2 / 4 per image, +1 per uploaded image | 3.6 / 6.3, +1.44 |
 
+(Default prices only — the admin can set any of these to anything, any time, in Models & pricing.)
+
 - Left = granted − sum of `muse:ledger:<periodId>` (one named row per generation). Starting adds the row, failing for good removes it, success leaves it. Repeating either changes nothing, so nothing is charged or refunded twice.
-- A price can't go below our cost. The length must be chosen first, so the price is always known.
+- The length must be chosen first, so the price is always known.
 - HappyWan also bills uploaded reference videos. `src/lib/media.js` measures them on the server; each is rounded up to a whole second.
 - When credits end nothing new can start; running ones finish. Renewing starts fresh, nothing rolls over.
 - `muse:cost:<periodId>` holds what kie.ai really charged. If one generation costs more than its credits cover, that model switches itself off until the owner turns it on in Settings.

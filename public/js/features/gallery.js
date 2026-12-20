@@ -1,5 +1,5 @@
 // The gallery: cards, progress, filters and what each card can do.
-import { KINDS, $, $$, esc, now, isActive, fmtElapsed, fmtCredits, modelOf, noun, Noun, toast, ratioCss } from "../core/format.js";
+import { KINDS, $, $$, esc, now, isActive, fmtElapsed, fmtCredits, modelOf, noun, Noun, toast, ratioCss, qualityOf } from "../core/format.js";
 import { state, subs, els } from "../core/state.js";
 import { syncPrompt } from "./prompt.js";
 import { setModel, setRatio, setDuration, setContinue } from "./options.js";
@@ -95,7 +95,7 @@ function cardInner(v) {
     <div class="card-overlay">
       <div class="card-top">
         <span class="status-pill ${statusClass}"><i></i>${esc(statusText)}</span>
-        <span class="card-meta">${expChip}<span class="chip">${esc(noun(v) === "image" ? v.quality : durText(v))}</span></span>
+        <span class="card-meta">${expChip}<span class="chip">${esc(noun(v) === "image" ? qualityOf(v) : durText(v))}</span></span>
       </div>
       <div class="card-bottom">
         <div class="card-prompt">${esc(v.prompt)}</div>

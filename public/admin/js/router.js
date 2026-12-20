@@ -21,9 +21,9 @@ const PAGES = {
   users: { title: "Users", sub: () => "Customers, their credits and access", render: renderUsers },
   credits: { title: "kie.ai credits", sub: () => `Balance checked ${ago(state.data.kie.checkedAt)}`, render: renderCredits },
   activity: { title: "Activity log", sub: () => "Every admin change, newest first", render: renderActivity },
-  settings: { title: "Settings", sub: () => "Generation, your package, alerts, password and key", render: renderSettings },
-  site: { title: "My website", sub: () => "Name, colour and texts customers see", render: renderSite },
-  models: { title: "Models & prices", sub: () => "Names, prices, lengths and on / off", render: renderModels },
+  settings: { title: "Settings", sub: () => "Generation, package, alerts and security", render: renderSettings },
+  site: { title: "Website", sub: () => "Branding, content and interface labels", render: renderSite },
+  models: { title: "Models & pricing", sub: () => "Display names, quality labels, pricing and margins", render: renderModels },
 };
 
 

@@ -120,7 +120,9 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   const far = Date.now() + 20 * 864e5; await adj({ endsAt: far }); m = await me("cred"); ok("move the end date only", m.creditsEndAt === far && m.creditsLeft === 777, m);
   ok("past end date and fractions refused", (await adj({ endsAt: Date.now() - 1000 })).s === 400 && (await adj({ amount: 1.5 })).s === 400 && (await adj({ amount: -5 })).s === 400);
   const setRates = async (rates) => req("a", "PUT", "/api/admin/settings", { ...(await snap()).settings, rates });
-  ok("price below cost refused", (await setRates({ pro: { "1080p": 19 } })).s === 400 && (await setRates({ picture: { image: 0 } })).s === 400);
+  ok("admin can price below cost: it's their call, not blocked", (await setRates({ pro: { "1080p": 19 } })).s === 200 && (await setRates({ picture: { image: 0 } })).s === 200);
+  await setRates({ pro: { "1080p": 20 }, picture: { image: 1 } });
+  ok("negative or non-whole prices still refused", (await setRates({ studio: { "720p": -1 } })).s === 400 && (await setRates({ studio: { "720p": 2.5 } })).s === 400);
   const pr = await setRates({ studio: { "720p": 5 }, picture: { "1K": 3 } });
   ok("admin changes prices; logged", pr.d.settings.rates.studio["720p"] === 5 && pr.d.audit[0].detail.includes("Studio Video 720p price: 3 → 5"), pr.d.audit?.[0]);
   ok("customer gets the new price", (await me("cred")).rates.studio["720p"] === 5);

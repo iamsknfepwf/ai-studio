@@ -1,5 +1,5 @@
 // The window with one video's or image's details.
-import { $, esc, now, isActive, fmtDateTime, fmtDur, fmtElapsed, fmtN, modelOf, noun, Noun, toast } from "../core/format.js";
+import { $, esc, now, isActive, fmtDateTime, fmtDur, fmtElapsed, fmtN, modelOf, noun, Noun, toast, qualityOf } from "../core/format.js";
 import { state, els } from "../core/state.js";
 import { stageText, progressOf, ICON, cardKey, isExpired, keepText, doAction } from "./gallery.js";
 import { closePops } from "./options.js";
@@ -67,7 +67,7 @@ function renderModal(v, liveOnly = false) {
   const tags = [
     v.ratio === "auto" ? "Auto ratio" : v.ratio,
     ...(noun(v) === "image" ? [] : [v.duration > 0 ? `${v.duration}s requested` : "Auto length"]),
-    `${modelOf(v).name} · ${v.quality || "720p"}`,
+    `${modelOf(v).name} · ${qualityOf(v)}`,
   ];
   if (v.previousVideoId) tags.push("Continuation");
   $("#modalTags").innerHTML = tags.map((t) => `<span class="chip">${esc(t)}</span>`).join("");

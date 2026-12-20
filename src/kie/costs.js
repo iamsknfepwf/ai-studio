@@ -21,4 +21,6 @@ const minRates = Object.fromEntries(Object.values(MODELS).map((m) => [m.id, {
   ...Object.fromEntries(m.qualities.map((q) => [q.id, Math.ceil(RATES[m.id][q.id] / API_PER_CREDIT)])),
   ...(m.hasImagePrice ? { image: Math.ceil(PER_IMAGE[m.id] / API_PER_CREDIT) } : {}),
 }]));
-module.exports = { API_PER_CREDIT, expected, minRates };
+// The same shape with the exact cost, for the margins in admin.
+const unitCosts = Object.fromEntries(Object.keys(RATES).map((id) => [id, { ...RATES[id], ...(PER_IMAGE[id] ? { image: PER_IMAGE[id] } : {}) }]));
+module.exports = { API_PER_CREDIT, expected, minRates, unitCosts };
