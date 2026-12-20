@@ -1,0 +1,55 @@
+/* ───────── Panels & tiles ───────── */
+.grid { display: grid; gap: 16px; }
+.g-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.g-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.g-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.g-21 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 18px; min-width: 0; }
+.panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.panel-head h3 { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+.panel-head p { font-size: 12px; color: var(--faint); }
+.panel-head .spacer { flex: 1; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tile-label { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 7px; }
+.tile-value { font-size: 26px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.15; }
+.tile-value small { font-size: 13px; font-weight: 500; color: var(--faint); margin-left: 4px; letter-spacing: 0; }
+.tile-foot { font-size: 12px; color: var(--faint); }
+.tile-foot .up { color: #53c556; } .tile-foot .down { color: #f18a59; }
+
+.hero-tile { position: relative; overflow: hidden; background: radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--g1) 22%, transparent), transparent 55%), var(--surface); }
+.hero-tile .tile-value { font-size: 44px; letter-spacing: -0.035em; }
+.meter { height: 8px; border-radius: 99px; background: rgba(152,135,239,.16); overflow: hidden; margin-top: 6px; }
+.meter span { display: block; height: 100%; border-radius: inherit; background: var(--c-credit); transition: width .8s var(--ease); }
+.meter.warn span { background: var(--warn); } .meter.bad span { background: var(--danger); }
+
+.alert { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; font-size: 13px; line-height: 1.5; }
+.alert svg { flex-shrink: 0; margin-top: 2px; }
+.alert b { font-weight: 600; }
+.alert.warn { background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.25); color: #fde68a; }
+.alert.bad { background: rgba(248,113,113,.08); border: 1px solid rgba(248,113,113,.28); color: #fecaca; }
+.alert.ok { background: rgba(52,211,153,.07); border: 1px solid rgba(52,211,153,.22); color: #a7f3d0; }
+.alerts { display: flex; flex-direction: column; gap: 8px; }
+
+/* ───────── Charts ───────── */
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart .gridline { stroke: var(--grid); stroke-width: 1; }
+.chart .baseline { stroke: var(--axis); stroke-width: 1; }
+.chart .tick { fill: var(--faint); font: 400 10.5px var(--mono); font-variant-numeric: tabular-nums; }
+.chart .hit { fill: transparent; cursor: crosshair; }
+.chart .hover-band { fill: rgba(255,255,255,.04); pointer-events: none; }
+.chart .crosshair { stroke: var(--line-2); stroke-width: 1; pointer-events: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; }
+.chart-tip {
+  position: fixed; z-index: 90; pointer-events: none; min-width: 150px; padding: 10px 12px; border-radius: 10px;
+  background: rgba(30, 30, 37, .97); border: 1px solid var(--line-2); box-shadow: var(--shadow); font-size: 12px;
+}
+.chart-tip b { display: block; font-size: 12px; margin-bottom: 6px; color: var(--text); }
+.chart-tip .row { display: flex; align-items: center; gap: 8px; justify-content: space-between; color: var(--muted); }
+.chart-tip .row span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-tip .row i { width: 8px; height: 8px; border-radius: 2px; }
+.chart-tip .row em { font: 500 12px var(--mono); font-style: normal; color: var(--text); }
+.link-btn { font-size: 12px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+.link-btn:hover { color: var(--text); }

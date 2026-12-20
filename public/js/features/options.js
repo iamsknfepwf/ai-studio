@@ -1,0 +1,121 @@
+// Model, shape, length and 'continue this video'.
+import { MODELS, $, esc, toast, ratioBox } from "../core/format.js";
+import { M, state, els, pickModel } from "../core/state.js";
+import { updateEstimate, updateHint } from "./generate.js";
+
+// ═════════ Composer: ratio & duration ═════════
+const unit = (m) => (m.kind === "image" ? "image" : "sec");
+function renderModels() {
+  const ids = state.me?.models || ["studio"];
+  els.modelLabel.textContent = `${M.name} · ${state.quality}`;
+  els.modelPop.innerHTML = ids.map((id) => {
+    const m = MODELS[id]; if (!m) return "";
+    return `<div class="model-opt ${m === M ? "is-on" : ""}">
+      <div class="model-text"><b>${esc(m.name)}</b><small>${esc(m.about)}</small></div>
+      <div class="model-q">${m.qualities.filter((q) => !q.off).map((q) => `<button type="button" data-model="${m.id}" data-q="${q.id}" class="${m === M && q.id === state.quality ? "is-on" : ""}" aria-pressed="${m === M && q.id === state.quality}"><span>${q.id}</span><small>${q.rate} / ${unit(m)}</small></button>`).join("")}</div>
+    </div>`;
+  }).join("") + `<div class="model-note">Prices in credits. Failed generations are free.</div>`;
+}
+function setModel(id, quality) {
+  pickModel(id);
+  state.quality = M.qualities.some((q) => q.id === quality && !q.off) ? quality : M.defaultQuality;
+  if (state.continueFrom && !M.canContinue) clearContinue();
+  const video = M.kind === "video";
+  $("#durGroup").hidden = !video; $("#soundBadge").hidden = !video;
+  if (video) {
+    const D = M.duration;
+    els.durRange.min = D.min; els.durRange.max = D.max;
+    $("#durTicks").innerHTML = [D.min, Math.round((D.min + D.max) / 2), D.max].map((s) => `<span>${s}s</span>`).join("");
+  }
+  els.prompt.maxLength = M.promptMax;
+  setPlaceholder();
+  setRatio(state.ratio); setDuration(state.duration); renderModels(); updateHint();
+}
+function setPlaceholder() {
+  els.prompt.placeholder = state.continueFrom ? "Describe what happens next in the previous video…"
+    : M.kind === "image" ? "Describe your image, or add one and say what to change…"
+    : "Describe your video — scene, action, camera, dialogue… Type @ to use a reference";
+}
+els.modelPop.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-model]"); if (!b) return;
+  state.picked = true; setModel(b.dataset.model, b.dataset.q); closePops();
+});
+function setRatio(r) {
+  const list = M.ratios.filter((x) => x.value !== "auto" || !M.autoNeedsImage || state.refs.image.length);
+  if (!list.some((x) => x.value === r)) r = M.defaultRatio;
+  state.ratio = r;
+  els.ratioIcon.innerHTML = ratioBox(r);
+  els.ratioLabel.textContent = M.ratios.find((x) => x.value === r).label;
+  els.ratioPop.innerHTML = list.map((x) => `
+    <button class="ratio-opt ${x.value === r ? "is-on" : ""}" data-r="${x.value}" data-hint="${esc(x.hint)}">
+      <span class="ratio-icon">${ratioBox(x.value)}</span>${esc(x.label)}</button>`).join("")
+    + `<div class="ratio-hint">${esc(M.ratios.find((x) => x.value === r).hint)}</div>`;
+  saveChoices();
+}
+els.ratioPop.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-r]"); if (!b) return;
+  setRatio(b.dataset.r); closePops();
+});
+els.ratioPop.addEventListener("mouseover", (e) => {
+  const b = e.target.closest("[data-r]"); const h = $(".ratio-hint", els.ratioPop);
+  if (b && h) h.textContent = b.dataset.hint;
+});
+
+function setDuration(d) {
+  const D = M.duration;
+  if (!D) { updateEstimate(); return saveChoices(); }
+  state.duration = Math.min(D.max, Math.max(D.min, Math.round(d)));
+  els.durRange.value = state.duration;
+  els.durValue.textContent = els.durLabel.textContent = `${state.duration}s`;
+  const pct = ((state.duration - D.min) / (D.max - D.min)) * 100;
+  els.durRange.style.background = `linear-gradient(90deg, var(--range) ${pct}%, var(--surface-3) ${pct}%)`;
+  els.durPresets.innerHTML = D.presets.map((p) => `<button data-d="${p}" class="${p === state.duration ? "is-on" : ""}">${p}s</button>`).join("");
+  updateEstimate(); saveChoices();
+}
+els.durRange.addEventListener("input", () => setDuration(Number(els.durRange.value)));
+els.durPresets.addEventListener("click", (e) => { const b = e.target.closest("[data-d]"); if (b) setDuration(Number(b.dataset.d)); });
+
+// popovers
+function togglePop(btn, pop) {
+  const open = pop.hidden;
+  closePops();
+  if (open) { pop.hidden = false; btn.setAttribute("aria-expanded", "true"); }
+}
+function closePops() {
+  [[els.modelBtn, els.modelPop], [els.ratioBtn, els.ratioPop], [els.durBtn, els.durPop]].forEach(([b, p]) => { p.hidden = true; b.setAttribute("aria-expanded", "false"); });
+}
+els.modelBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePop(els.modelBtn, els.modelPop); });
+els.ratioBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePop(els.ratioBtn, els.ratioPop); });
+els.durBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePop(els.durBtn, els.durPop); });
+document.addEventListener("click", (e) => { if (!e.target.closest(".popover") && !e.target.closest(".ctrl-group")) closePops(); });
+
+function saveChoices() {
+  try { localStorage.setItem("studio-choices", JSON.stringify({ picked: state.picked, model: M.id, quality: state.quality, ratio: state.ratio, duration: state.duration })); } catch {}
+}
+function loadChoices() {
+  try {
+    const c = JSON.parse(localStorage.getItem("studio-choices") || "null");
+    if (c) { state.hadChoices = true; state.picked = !!c.picked; if (c.picked && MODELS[c.model]) state.savedModel = [c.model, c.quality]; state.ratio = c.ratio || state.ratio; state.duration = c.duration || state.duration; }
+  } catch {}
+}
+
+// ═════════ Continue a video ═════════
+function setContinue(v) {
+  if (!state.me?.models?.includes("studio")) return toast("Continue isn't available right now", "warn");
+  if (!M.canContinue) setModel("studio");
+  state.continueFrom = v;
+  els.continueBar.hidden = false;
+  els.continueThumb.innerHTML = `<video src="${esc(v.videoUrl)}" muted preload="metadata"></video>`;
+  setPlaceholder();
+  setRatio(v.ratio);
+  updateHint();
+}
+function clearContinue() {
+  state.continueFrom = null;
+  els.continueBar.hidden = true;
+  setPlaceholder();
+  updateHint();
+}
+$("#continueClear").addEventListener("click", clearContinue);
+
+export { setModel, setRatio, setDuration, closePops, loadChoices, setContinue, clearContinue };

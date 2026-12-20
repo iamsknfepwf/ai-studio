@@ -1,0 +1,8 @@
+/* The colours the owner can pick in admin → My website. */
+:root, [data-theme] { --grad: linear-gradient(135deg, var(--g1) 0%, var(--g2) 55%, var(--g3) 100%); }
+:root, [data-theme="violet"] { --accent: #8b5cf6; --accent-2: #d946ef; --accent-3: #f472b6; --g1: #7c3aed; --g2: #c026d3; --g3: #f472b6; --a-light: #a78bfa; --a-soft: #c4b5fd; --range: #a855f7; }
+[data-theme="blue"] { --accent: #3b82f6; --accent-2: #0ea5e9; --accent-3: #22d3ee; --g1: #1d4ed8; --g2: #0284c7; --g3: #22d3ee; --a-light: #60a5fa; --a-soft: #93c5fd; --range: #3b82f6; }
+[data-theme="green"] { --accent: #10b981; --accent-2: #14b8a6; --accent-3: #5eead4; --g1: #047857; --g2: #0d9488; --g3: #34d399; --a-light: #34d399; --a-soft: #6ee7b7; --range: #10b981; }
+[data-theme="orange"] { --accent: #f97316; --accent-2: #f59e0b; --accent-3: #fbbf24; --g1: #c2410c; --g2: #ea580c; --g3: #fbbf24; --a-light: #fb923c; --a-soft: #fdba74; --range: #f97316; }
+[data-theme="red"] { --accent: #ef4444; --accent-2: #f43f5e; --accent-3: #fb7185; --g1: #b91c1c; --g2: #e11d48; --g3: #fb7185; --a-light: #f87171; --a-soft: #fca5a5; --range: #ef4444; }
+[data-theme="pink"] { --accent: #ec4899; --accent-2: #f472b6; --accent-3: #f9a8d4; --g1: #be185d; --g2: #db2777; --g3: #f9a8d4; --a-light: #f472b6; --a-soft: #f9a8d4; --range: #ec4899; }

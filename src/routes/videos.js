@@ -1,0 +1,144 @@
+// Customer videos and images: list, create, live updates, download.
+const router = require("express").Router();
+const crypto = require("crypto");
+const store = require("../storage");
+const kie = require("../kie");
+const costs = require("../kie/costs");
+const { wrap, httpErr } = require("../lib/http");
+const { isActive, now, uid, modelOf } = require("../lib/util");
+const { requireUser } = require("../middleware/auth");
+const { settings } = require("../services/settings");
+const { changeUser } = require("../services/users");
+const { creditState } = require("../services/credits");
+const { userView } = require("../services/views");
+const { downloadLink } = require("../services/downloads");
+const { latest, submitAttempt, wakeTracker } = require("../services/tracker");
+const { MODELS, quote, typicalSeconds } = require("../../public/shared/models");
+
+router.get("/videos", requireUser, wrap(async (req, res) => {
+  const s = await settings();
+  res.json({ videos: (await store.userVideos(req.user.id, 200)).map((v) => userView(v, s)) });
+}));
+
+router.post("/videos", requireUser, wrap(async (req, res) => {
+  const s = await settings();
+  if (s.paused) throw httpErr(503, "Generation is paused");
+  if (req.user.status === "blocked") throw httpErr(403, "Account blocked");
+  if (!kie.configured()) throw httpErr(503, "Video service is not configured");
+  const b = req.body || {};
+  const period = await store.getPeriod(req.user.id);
+  if (!period) throw httpErr(402, "You have no credits yet. Ask your admin to add some");
+  const M = MODELS[Object.hasOwn(MODELS, String(b.model)) ? b.model : "studio"];
+  if (b.model && b.model !== M.id) throw httpErr(400, "Unknown model");
+  if (s.modelsOff.includes(M.id)) throw httpErr(403, `${M.name} is switched off right now`);
+  const quality = b.quality == null ? M.defaultQuality : M.qualities.find((q) => q.id === b.quality && !q.off)?.id;
+  if (!quality) throw httpErr(400, "This quality isn't available");
+  const prompt = String(b.prompt || "").trim();
+  if (prompt.length < M.promptMin || prompt.length > M.promptMax) throw httpErr(400, `The prompt must be ${M.promptMin} to ${M.promptMax.toLocaleString("en-US")} characters`);
+  let ratio = M.ratios.some((r) => r.value === b.ratio) ? b.ratio : M.defaultRatio;
+  let duration = null;
+  if (M.duration) {
+    duration = Math.round(Number(b.duration));
+    if (duration === -1) throw httpErr(400, "Choose a length"); // the price must be known first
+    duration = Math.min(M.duration.max, Math.max(M.duration.min, Number.isFinite(duration) ? duration : M.duration.default));
+  }
+  const okUrl = (x) => typeof x === "string" && /^https:\/\/\S+$/i.test(x) && x.length < 2000;
+  const refs = b.references || {};
+  const images = (refs.images || []).filter(okUrl).slice(0, M.limits.images);
+  const videos = (refs.videos || []).filter(okUrl).slice(0, M.limits.videos);
+  const audios = (refs.audios || []).filter(okUrl).slice(0, M.limits.audios);
+  if (ratio === "auto" && M.autoNeedsImage && !images.length) ratio = M.defaultRatio;
+  let previous = null;
+  if (b.previousVideoId) {
+    previous = await store.getVideo(String(b.previousVideoId));
+    if (!M.canContinue || (previous && modelOf(previous) !== "studio")) throw httpErr(400, `Only ${MODELS.studio.name} videos can be continued`);
+    if (!previous || previous.userId !== req.user.id || !previous.videoUrl) throw httpErr(400, "That video can't be continued");
+  }
+  // The browser sends one key per click, so repeating a request after a lost reply
+  // returns the same video instead of starting (and paying for) a second one.
+  const key = String(b.requestKey || "").slice(0, 80);
+  const id = key ? "vid_" + crypto.createHash("sha256").update(req.user.id + ":" + key).digest("hex").slice(0, 16) : uid("vid");
+  const existing = key ? await store.getVideo(id) : null;
+  if (existing) return res.json(userView(existing, s));
+  // Every reference must be a file this customer uploaded: its real length was measured by
+  // our server, so the price is always right.
+  const info = await store.getUploads([...images, ...videos, ...audios]);
+  if (info.some((x) => !x || x.userId !== req.user.id)) throw httpErr(400, "A reference has expired. Remove it and upload it again");
+  const images_ = info.slice(0, images.length), videos_ = info.slice(images.length, images.length + videos.length), audios_ = info.slice(images.length + videos.length);
+  if (images_.some((x) => x.kind !== "image" || x.size > M.limits.imageBytes)) throw httpErr(400, "A reference image is too large for this model");
+  if (videos_.some((x) => x.kind !== "video")) throw httpErr(400, "A reference video isn't a video");
+  if (audios_.some((x) => x.kind !== "audio" || !M.types.audio.includes(x.mime) || x.size > M.limits.audioBytes)) throw httpErr(400, "A reference audio file doesn't work with this model");
+  const secs = videos_.map((x) => x.seconds);
+  if (M.billInputVideo && secs.some((x) => !x)) throw httpErr(400, "We couldn't read the length of a reference video. Save it as a normal MP4 and try again");
+  if (M.limits.clipMinSeconds && secs.some((x) => x < M.limits.clipMinSeconds)) throw httpErr(400, `Reference videos must be at least ${M.limits.clipMinSeconds} seconds`);
+  if (secs.reduce((a, x) => a + (x || 0), 0) > M.limits.videoTotalSeconds + 0.05) throw httpErr(400, `Reference videos can total up to ${M.limits.videoTotalSeconds} seconds`);
+  const price = quote({ model: M.id, quality, duration, images: images.length, videoSeconds: secs });
+  const expectedCost = costs.expected({ model: M.id, quality, duration, images: images.length, inputSeconds: price.inputSeconds });
+  // The customer agreed to the price on screen; never charge a different one.
+  if (b.credits != null && Number(b.credits) !== price.credits) throw httpErr(400, `The price is ${price.credits} credits. Please check it and press Generate again`);
+  const c = await creditState(req.user.id, period);
+  if (c.expired) throw httpErr(402, "Your credits have expired");
+  if (c.left < price.credits) throw httpErr(402, `Not enough credits: this needs ${price.credits}, you have ${c.left}`);
+
+  if (!(await store.claim("create:" + id, 120))) throw httpErr(409, "This video is already being started");
+  const t = now();
+  const v = {
+    id, attempts: [], attemptAt: t, nextRetryAt: null, previousVideoUrl: previous?.videoUrl || null, userId: req.user.id, taskId: null, status: "queued", prompt, ratio, duration,
+    model: M.id, quality, credits: price.credits, inputSeconds: price.inputSeconds, expectedCost, periodId: period.id, refunded: false,
+    actualDuration: null, width: null, height: null,
+    references: { images, videos, audios }, refs: { images: images.length, videos: videos.length, audios: audios.length },
+    previousVideoId: previous ? previous.id : null, givenBack: false, videoUrl: null, error: null,
+    typicalSeconds: typicalSeconds(M.id, duration),
+    kie: { state: null, creditsConsumed: null, costTime: null, failCode: null, failMsg: null },
+    timestamps: { requestedAt: t, submittedAt: null, startedAt: null, completedAt: null, failedAt: null },
+  };
+  await store.saveVideo(v, { isNew: true });
+  // Reserve the credits, then look again: if two requests arrived together and there isn't
+  // enough for both, this one steps back before anything is sent to kie.ai.
+  await store.holdCredits(period.id, v.id, price.credits);
+  const { used } = (await store.usage([period.id]))[0];
+  if (used > period.credits) {
+    await store.releaseCredits(period.id, v.id); await store.deleteVideo(v);
+    await store.unclaim("create:" + id).catch(() => {});
+    throw httpErr(402, "Not enough credits");
+  }
+  await submitAttempt(v);
+  wakeTracker();
+  await changeUser(req.user.id, (u) => { u.lastVideoAt = t; });
+  if (v.status === "failed") {
+    const status = v.kie.failCode === "402" ? 503 : 502;
+    return res.status(status).json({ error: v.kie.failCode === "402" ? "The service is busy right now" : "Couldn't start the video", video: userView(v, s) });
+  }
+  res.json(userView(v, s));
+}));
+
+// Live updates for one video (SSE)
+router.get("/videos/:id/stream", requireUser, wrap(async (req, res) => {
+  const first = await store.getVideo(req.params.id);
+  if (!first || first.userId !== req.user.id) throw httpErr(404, "Not found");
+  res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+  res.flushHeaders();
+  let closed = false;
+  req.on("close", () => { closed = true; });
+  const tick = async () => {
+    if (closed) return;
+    try {
+      const v = await latest(req.params.id);
+      res.write(`data: ${JSON.stringify(userView(v, await settings()))}\n\n`);
+      if (!isActive(v)) { res.end(); return; }
+    } catch { /* keep the stream; next tick retries */ }
+    setTimeout(tick, 3000);
+  };
+  tick();
+}));
+
+router.get("/videos/:id/download", requireUser, wrap(async (req, res) => {
+  const v = await store.getVideo(req.params.id);
+  if (!v || v.userId !== req.user.id) throw httpErr(404, "Not found");
+  const view = userView(v, await settings());
+  if (view.expired) throw httpErr(410, "This video has expired");
+  if (!v.videoUrl) throw httpErr(409, "Not ready yet");
+  res.redirect(await downloadLink(v));
+}));
+
+module.exports = router;

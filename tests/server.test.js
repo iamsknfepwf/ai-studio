@@ -1,0 +1,139 @@
+// Credits, end to end on the server: memory store, simulated kie.ai. No real credits, no live database.
+const { spawn } = require("child_process"), assert = require("assert"), path = require("path");
+const D = path.join(__dirname, "..") + path.sep, B = "http://localhost:3181";
+const { videoSeconds } = require(D + "src/lib/media"), { buildTask } = require(D + "src/kie"), forecast = require(D + "public/admin/shared/forecast");
+const srv = spawn(process.execPath, ["server.js"], { cwd: D, env: { ...process.env, STORE: "memory", UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", KIE_API_KEY: "mock", MOCK_MS: "2500", RETRY_DELAY_MS: "500", ADMIN_PASSWORD: "adm", SESSION_SECRET: "s", PORT: "3181" } });
+let log = ""; srv.stderr.on("data", (d) => (log += d)); srv.stdout.on("data", (d) => (log += d));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), jar = {}; let bad = 0;
+const ok = (n, c, x = "") => { if (!c) bad++; console.log(c ? "PASS" : "FAIL", n, c ? "" : JSON.stringify(x)); };
+const until = async (fn, ms = 60000) => { const e = Date.now() + ms; for (;;) { try { const r = await fn(); if (r) return r; } catch {} if (Date.now() > e) throw new Error("timed out: " + fn); await sleep(150); } };
+const req = async (w, m, p, b, type) => { const r = await fetch(B + p, { method: m, headers: { "Content-Type": type || "application/json", ...(jar[w] ? { Cookie: jar[w] } : {}) }, body: type ? b : b && JSON.stringify(b) }); const c = r.headers.get("set-cookie"); if (c) jar[w] = c.split(";")[0]; return { s: r.status, d: await r.json().catch(() => ({})) }; };
+// tiny MP4 header: movie length + track length
+const box = (t, ...c) => { const b = Buffer.concat(c), h = Buffer.alloc(8); h.writeUInt32BE(b.length + 8); h.write(t, 4, "latin1"); return Buffer.concat([h, b]); };
+const head = (scale, len) => { const b = Buffer.alloc(100); b.writeUInt32BE(scale, 12); b.writeUInt32BE(len, 16); return b; };
+const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom0000")), box("moov", box("mvhd", head(1000, Math.round(sec * 1000))), box("trak", box("mdia", box("mdhd", head(30000, Math.round(track * 30000))))))]);
+
+(async () => {
+  ok("video length read from the file", Math.abs(videoSeconds(mp4(4.2)) - 4.2) < 0.01);
+  ok("faked short header is ignored (real track is longer)", videoSeconds(mp4(1, 40)) === 40);
+  ok("garbage and fragmented files: length unknown", videoSeconds(Buffer.from("hello world, not a video")) === null && videoSeconds(Buffer.concat([mp4(3), box("moof", Buffer.alloc(8))])) === null);
+  const hw = buildTask({ model: "pro", quality: "1080p", prompt: "@Image1 waves at @Video2", ratio: "auto", duration: 10, images: ["https://x/i"], videos: ["https://x/v"] });
+  ok("HappyWan request matches its docs", hw.model === "happywan/video" && hw.input.resolution === "1080P" && hw.input.aspect_ratio === "adaptive" && hw.input.prompt === "Image1 waves at Video2" && hw.input.duration === 10 && hw.input.reference_task_type === "reference", hw);
+  const sd = buildTask({ model: "picture", quality: "2K", prompt: "a cat", ratio: "1:1" }), se = buildTask({ model: "picture", quality: "1K", prompt: "edit", ratio: "auto", images: ["https://x/i"] });
+  ok("Seedream picks create or edit", sd.model.endsWith("text-to-image") && sd.input.size === "2K" && !sd.input.image_urls && se.model.endsWith("image-to-image") && se.input.image_urls.length === 1);
+  const mu = buildTask({ prompt: "p", ratio: "16:9", duration: 5, images: [], previousVideo: null });
+  assert.deepStrictEqual(mu, { model: "muse/video-2-0", input: { prompt: "p", ratio: "16:9", duration: 5, resolution: "720p", nsfw_checker: false } }); ok("Studio Video request is the same as before", true);
+
+  await until(async () => (await fetch(B + "/api/health")).ok);
+  await req("a", "POST", "/api/admin/login", { password: "adm" });
+  const mk = async (n, extra = {}) => { const r = await req("a", "POST", "/api/admin/users", { name: n, email: n + "@t.co", password: "secret1", ...extra }); await req(n, "POST", "/api/login", { email: n + "@t.co", password: "secret1" }); return r.d.users.find((u) => u.name === n).id; };
+  const c1 = await mk("cred"), c2 = await mk("other"), c3 = await mk("gift", { credits: 50, days: 3, usd: 0 });
+  const snap = async () => (await req("a", "GET", "/api/admin/snapshot")).d, me = async (w) => (await req(w, "GET", "/api/me")).d;
+  const week = (id, b) => req("a", "POST", `/api/admin/users/${id}/credits`, { credits: 12000, days: 7, usd: 300, ...b });
+  ok("starting a week needs the admin", (await req("cred", "POST", `/api/admin/users/${c1}/credits`, { credits: 9, days: 1, usd: 0 })).s === 401);
+  ok("bad amounts refused", (await week(c1, { credits: 0 })).s === 400 && (await week(c1, { credits: 1.5 })).s === 400 && (await week(c1, { usd: -1 })).s === 400);
+  const w1 = await week(c1);
+  let m = await me("cred");
+  ok("week: 12,000 credits, 7 days, 3 models", m.creditsLeft === 12000 && Math.abs(m.creditsEndAt - Date.now() - 7 * 864e5) < 5000 && m.models.length === 3, m);
+  ok("double click on Start: one week, one sale", (await week(c1)).s === 409 && (await snap()).sales.filter((x) => x.userId === c1).length === 1);
+  { const x = w1.d.sales.find((q) => q.userId === c1); ok("sale recorded at $300", x.usd === 300 && x.credits === 12000); }
+  m = await me("gift"); ok("new user can start with credits (50 for 3 days)", m.creditsLeft === 50 && Math.abs(m.creditsEndAt - Date.now() - 3 * 864e5) < 9000, m);
+  m = await me("other"); ok("user without credits: 0, clear refusal", m.creditsLeft === 0 && m.creditsEndAt === null && (await req("other", "POST", "/api/videos", { prompt: "hello", duration: 5 })).s === 402, m);
+
+  const gen = (w, b) => req(w, "POST", "/api/videos", { prompt: "test prompt [ok]", ...b });
+  const done = (id) => until(async () => { const v = (await snap()).videos.find((x) => x.id === id); return ["completed", "failed"].includes(v.status) && v; });
+  const jobs = [
+    ["Studio 30s = 90", { model: "studio", duration: 30 }, 90, 180],
+    ["HappyWan 720p 10s = 100", { model: "pro", quality: "720p", duration: 10 }, 100, 200],
+    ["HappyWan 1080p 45s = 900", { model: "pro", quality: "1080p", duration: 45 }, 900, 1800],
+    ["Seedream 1K = 2", { model: "picture", quality: "1K" }, 2, 3.6],
+    ["Seedream 2K = 4", { model: "picture", quality: "2K" }, 4, 6.3],
+  ];
+  const started = await Promise.all(jobs.map(([, b, credits]) => gen("cred", { ...b, credits })));
+  ok("all five start", started.every((r) => r.s === 200), started.map((r) => r.d.error));
+  m = await me("cred"); ok("credits are reserved at once (1,096)", m.creditsLeft === 12000 - 1096, m.creditsLeft);
+  const ends = await Promise.all(started.map((r) => done(r.d.id)));
+  jobs.forEach(([n, , credits, api], i) => ok(n, ends[i].status === "completed" && ends[i].credits === credits && Math.abs(ends[i].kie.creditsConsumed - api) < 0.01, ends[i]));
+  let s = await snap(), u = s.users.find((x) => x.id === c1);
+  ok("success keeps the charge; real cost tracked", u.credits.left === 10904 && Math.abs(u.credits.cost - 2189.9) < 0.01, u.credits);
+  ok("all 5 counted as made, even when finishing together", u.videosMade === 5, u.videosMade);
+  ok("customer sees no provider task id or cost", !/task|kie|expectedCost|periodId/i.test(Object.keys(started[0].d).join()), Object.keys(started[0].d));
+
+  // failures
+  const f = await gen("cred", { prompt: "x [fail-always]", model: "pro", quality: "1080p", duration: 10 });
+  ok("reserved while failing", (await me("cred")).creditsLeft === 10904 - 200);
+  const fv = await done(f.d.id); ok("failed 3 times, then refunded once", fv.status === "failed" && fv.attempts.length === 3 && (await me("cred")).creditsLeft === 10904);
+  const r1 = await gen("cred", { prompt: "y [fail-once]", model: "studio", duration: 10 }); await done(r1.d.id);
+  ok("failed once, retried, charged once", (await me("cred")).creditsLeft === 10904 - 30);
+  const k = { prompt: "same click [ok]", model: "studio", duration: 10, requestKey: "kk" }, [a1, a2] = await Promise.all([gen("cred", k), gen("cred", k)]); const a3 = await gen("cred", k);
+  ok("same click three times: one video, one charge", a3.s === 200 && [a1, a2].some((x) => x.s === 200) && (await me("cred")).creditsLeft === 10904 - 60, [a1.s, a2.s, a3.s]);
+  await done(a3.d.id);
+
+  // rules
+  ok("Auto length refused", (await gen("cred", { model: "studio", duration: -1 })).s === 400);
+  ok("480p and 3K refused", (await gen("cred", { model: "pro", quality: "480p", duration: 5 })).s === 400 && (await gen("cred", { model: "picture", quality: "3K" })).s === 400);
+  ok("unknown model refused", (await gen("cred", { model: "__proto__" })).s === 400 && (await gen("cred", { model: "muse" })).s === 400);
+  ok("price on screen differs: refused, not charged", (await gen("cred", { model: "studio", duration: 10, credits: 5 })).s === 400);
+  ok("file links we don't know are refused", (await gen("cred", { model: "picture", quality: "1K", references: { images: ["https://evil.example/a.png"] } })).s === 400);
+  const up = async (w, kind, type, buf) => (await req(w, "POST", `/api/uploads?kind=${kind}&name=a`, buf, type)).d;
+  const img = []; for (let i = 0; i < 5; i++) img.push((await up("cred", "image", "image/png", Buffer.alloc(50))).url);
+  const ed = await gen("cred", { model: "picture", quality: "1K", ratio: "auto", references: { images: img } });
+  ok("1K edit + 5 images = 7", ed.s === 200 && ed.d.credits === 7, ed.d);
+  ok("someone else's upload is refused", (await week(c2, { credits: 100 })).s === 200 && (await gen("other", { model: "picture", references: { images: [img[0]] } })).s === 400);
+  const v42 = await up("cred", "video", "video/mp4", mp4(4.2)); ok("upload reports its measured length", Math.abs(v42.seconds - 4.2) < 0.01);
+  const hv = await gen("cred", { model: "pro", quality: "720p", duration: 5, references: { videos: [v42.url] } });
+  ok("HappyWan 5s + 4.2s reference = 100", hv.d.credits === 100, hv.d); const hve = await done(hv.d.id); ok("its real cost is covered", hve.kie.creditsConsumed <= 200);
+  const junk = await up("cred", "video", "video/mp4", Buffer.alloc(200)), long = await up("cred", "video", "video/mp4", mp4(50));
+  ok("unreadable or too long reference refused", (await gen("cred", { model: "pro", duration: 5, references: { videos: [junk.url] } })).s === 400 && (await gen("cred", { model: "pro", duration: 5, references: { videos: [long.url] } })).s === 400);
+  const wrong = await gen("cred", { model: "pro", duration: 5, references: { images: [v42.url] } }); ok("a video can't be passed off as a free image", wrong.s === 400);
+  await done(ed.d.id);
+
+  // not enough / many at once
+  const burst = await Promise.all(Array.from({ length: 8 }, (_, i) => gen("other", { prompt: `b${i} [ok]`, model: "studio", duration: 10 })));
+  const won = burst.filter((x) => x.s === 200).length, left = (await me("other")).creditsLeft;
+  ok("8 at once with 100 credits: never overspent", won <= 3 && burst.every((x) => [200, 402].includes(x.s)) && left === 100 - won * 30, { won, left });
+  ok("refused ones leave no card behind", (await req("other", "GET", "/api/videos")).d.videos.length === won);
+  ok("too expensive: refused", (await gen("other", { model: "pro", quality: "1080p", duration: 30 })).s === 402);
+
+  // admin changes
+  const before = (await me("cred")).creditsLeft;
+  await req("a", "POST", `/api/admin/users/${c1}/credits/adjust`, { amount: 500 }); ok("add 500", (await me("cred")).creditsLeft === before + 500);
+  await req("a", "POST", `/api/admin/users/${c1}/credits/adjust`, { mode: "remove", amount: 200 }); ok("remove 200", (await me("cred")).creditsLeft === before + 300);
+  ok("can't remove more than is left", (await req("a", "POST", `/api/admin/users/${c1}/credits/adjust`, { mode: "remove", amount: 99999 })).s === 400);
+  ok("give back works once", (await req("a", "POST", `/api/admin/videos/${started[1].d.id}/give-back`)).s === 200 && (await req("a", "POST", `/api/admin/videos/${started[1].d.id}/give-back`)).s === 400 && (await me("cred")).creditsLeft === before + 400);
+
+  // renew while one is still running: its refund belongs to the old week
+  const late = await gen("cred", { prompt: "late [policy]", model: "studio", duration: 30 });
+  await week(c1); await done(late.d.id);
+  ok("renewing: fresh 12,000, no rollover, no stray refund", (await me("cred")).creditsLeft === 12000, (await me("cred")).creditsLeft);
+
+  // overcharge switches the model off
+  const oc = await gen("cred", { prompt: "z [overcharge]", model: "picture", quality: "1K" }); await done(oc.d.id);
+  ok("kie.ai charges too much: model switched off + logged", !(await me("cred")).models.includes("picture") && (await gen("cred", { model: "picture" })).s === 403 && (await snap()).audit.some((x) => x.action === "Model switched off"));
+  s = await snap(); await req("a", "PUT", "/api/admin/settings", { ...s.settings, modelsOff: [] }); ok("admin turns it on again", (await me("cred")).models.includes("picture"));
+  const legacySave = await req("a", "PUT", "/api/admin/settings", { paused: false, defaultAllowance: 10, lowBalanceAlert: 5000, creditsPerVideo: 180, keepMinutes: 60, autoRetries: 2 });
+  ok("other settings keep the package", legacySave.d.settings.packageCredits === 12000 && Array.isArray(legacySave.d.settings.modelsOff));
+
+  // admin: everything else
+  const adj = (b) => req("a", "POST", `/api/admin/users/${c1}/credits/adjust`, b), left0 = (await me("cred")).creditsLeft;
+  await adj({ mode: "set", amount: 777 }); ok("set exactly 777", (await me("cred")).creditsLeft === 777);
+  const far = Date.now() + 20 * 864e5; await adj({ endsAt: far }); m = await me("cred"); ok("move the end date only", m.creditsEndAt === far && m.creditsLeft === 777, m);
+  ok("past end date and fractions refused", (await adj({ endsAt: Date.now() - 1000 })).s === 400 && (await adj({ amount: 1.5 })).s === 400 && (await adj({ amount: -5 })).s === 400);
+  const setRates = async (rates) => req("a", "PUT", "/api/admin/settings", { ...(await snap()).settings, rates });
+  ok("price below cost refused", (await setRates({ pro: { "1080p": 19 } })).s === 400 && (await setRates({ picture: { image: 0 } })).s === 400);
+  const pr = await setRates({ studio: { "720p": 5 }, picture: { "1K": 3 } });
+  ok("admin changes prices; logged", pr.d.settings.rates.studio["720p"] === 5 && pr.d.audit[0].detail.includes("Studio Video 720p price: 3 → 5"), pr.d.audit?.[0]);
+  ok("customer gets the new price", (await me("cred")).rates.studio["720p"] === 5);
+  ok("old price on screen: refused, not charged", (await gen("cred", { model: "studio", duration: 10, credits: 30 })).s === 400 && (await me("cred")).creditsLeft === 777);
+  const np = await gen("cred", { model: "studio", duration: 10, credits: 50 }); ok("new price is charged (10s = 50)", np.s === 200 && (await me("cred")).creditsLeft === 727); await done(np.d.id);
+  await setRates({ studio: { "720p": 3 }, picture: { "1K": 2 } });
+  ok("end credits now", (await req("a", "DELETE", `/api/admin/users/${c1}/credits`)).s === 200 && (await me("cred")).creditsLeft === 0 && (await gen("cred", { duration: 5 })).s === 402);
+  await adj({ endsAt: far }); ok("extending brings them back", (await me("cred")).creditsLeft === 727);
+  ok("removed video-plan calls are gone", (await req("a", "POST", `/api/admin/users/${c1}/allowance`, { amount: 5 })).s === 404 && (await req("a", "POST", `/api/admin/users/${c1}/sales`, {})).s === 404);
+
+  // expiry: move the server's clock past the end by using a forecast-free direct check
+  const p = forecast.plan({ settings: {}, kie: { balance: 1080 }, users: [{ id: "g", status: "active", credits: { left: 12000, expired: false } }], videos: [] });
+  ok("planner: 12,000 credits need 24,000 at kie.ai → top up now", p.needed === 24000 && p.missing === 22920 && p.status === "now" && p.amount === 23000, p);
+  const p2 = forecast.plan({ settings: {}, kie: { balance: 1080 }, users: [{ id: "g", status: "active" }, { id: "x", status: "active", credits: { left: 0, expired: true } }], videos: [] }); ok("planner: nobody has credits = nothing needed", p2.needed === 0 && p2.status === "ok");
+  console.log(bad ? bad + " FAILED" : "all credit tests passed"); srv.kill(); process.exit(bad ? 1 : 0);
+})().catch((e) => { console.error("TEST ERROR", e.stack, "\n", log.slice(-1500)); srv.kill(); process.exit(1); });

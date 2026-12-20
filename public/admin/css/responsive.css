@@ -1,0 +1,14 @@
+/* ───────── Responsive ───────── */
+@media (max-width: 1200px) { .g-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .g-21 { grid-template-columns: 1fr; } }
+@media (max-width: 900px) {
+  body.admin { grid-template-columns: 1fr; }
+  .side { position: fixed; z-index: 50; left: 0; width: 260px; transform: translateX(-100%); transition: transform .3s var(--ease); }
+  .side.open { transform: none; box-shadow: 30px 0 80px rgba(0,0,0,.6); }
+  .menu-btn { display: grid; }
+  .page-head { padding: 14px 16px; }
+  .page { padding: 16px 16px 48px; }
+  .g-3, .g-2 { grid-template-columns: 1fr; }
+  .search-field .field { width: 100%; }
+  .search-field { flex: 1; }
+}
+@media (max-width: 560px) { .g-4 { grid-template-columns: 1fr; } .hero-tile .tile-value { font-size: 36px; } .page-actions .btn span { display: none; } }

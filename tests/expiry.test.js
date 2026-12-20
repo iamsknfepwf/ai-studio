@@ -1,0 +1,42 @@
+// Expiry: runs the real server in this process with a clock we can move.
+Object.assign(process.env, { STORE: "memory", UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", KIE_API_KEY: "mock", MOCK_MS: "1500", ADMIN_PASSWORD: "adm", SESSION_SECRET: "s", PORT: "3182" });
+const real = Date.now; let shift = 0; Date.now = () => real() + shift;
+const path = require("path"), D = path.join(__dirname, "..") + path.sep; process.chdir(D); const store = require(D + "src/storage"), kie = require(D + "src/kie"); require(D + "server.js");
+const B = "http://localhost:3182", jar = {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)); let bad = 0;
+const ok = (n, c, x = "") => { if (!c) bad++; console.log(c ? "PASS" : "FAIL", n, c ? "" : JSON.stringify(x)); };
+const req = async (w, m, p, b) => { const r = await fetch(B + p, { method: m, headers: { "Content-Type": "application/json", ...(jar[w] ? { Cookie: jar[w] } : {}) }, body: b && JSON.stringify(b) }); const c = r.headers.get("set-cookie"); if (c) jar[w] = c.split(";")[0]; return { s: r.status, d: await r.json().catch(() => ({})) }; };
+(async () => {
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(B + "/api/health")).ok) break; } catch {} await sleep(100); }
+  await req("a", "POST", "/api/admin/login", { password: "adm" });
+  {
+    const crypto = require("crypto"), salt = "ab", t = Date.now();
+    await store.setJSON("settings", { paused: false, defaultAllowance: 10, lowBalanceAlert: 5000, creditsPerVideo: 180, coverDays: 30, leadDays: 3, autoRetries: 2, keepMinutes: 60 });
+    await store.saveUser({ id: "u_old", name: "Old", email: "old@t.co", passwordHash: salt + ":" + crypto.scryptSync("secret1", salt, 32).toString("hex"), videosLeft: 5, videosMade: 1, status: "active", createdAt: t, sessionVersion: 1, planSeconds: 30 });
+    await store.addSale({ id: "s1", at: t, userId: "u_old", videos: 5, seconds: 30, usd: 10 });
+    const base = { userId: "u_old", prompt: "old one [ok]", ratio: "16:9", duration: 4, references: { images: [], videos: [], audios: [] }, refs: {}, attempts: [], typicalSeconds: 60 };
+    await store.saveVideo({ ...base, id: "vid_done", status: "completed", videoUrl: "https://x/v.mp4", usedVideo: true, kie: { creditsConsumed: 24 }, timestamps: { requestedAt: t - 1000, completedAt: t } }, { isNew: true });
+    await store.saveVideo({ ...base, id: "vid_run", status: "generating", taskId: await kie.createTask({ ...base }), videoUrl: null, kie: {}, attemptAt: t, timestamps: { requestedAt: t, submittedAt: t, startedAt: t } }, { isNew: true });
+    ok("old account signs in", (await req("o", "POST", "/api/login", { email: "old@t.co", password: "secret1" })).s === 200);
+    const m = (await req("o", "GET", "/api/me")).d; ok("old account: 0 credits until admin gives some", m.creditsLeft === 0 && m.models.length === 3 && !("videosLeft" in m), m);
+    let vs; for (let i = 0; i < 300; i++) { vs = (await req("o", "GET", "/api/videos")).d.videos; if (vs.every((v) => v.status === "completed")) break; await sleep(250); }
+    ok("old finished and old running videos both fine", vs.length === 2 && vs.every((v) => v.status === "completed" && v.model === "studio" && v.credits === null), vs);
+    const s = (await req("a", "GET", "/api/admin/snapshot")).d; ok("admin loads old data", s.users[0].credits === null && s.sales.length === 1 && s.settings.packageCredits === 12000);
+    ok("old video can't be given back as credits", (await req("a", "POST", "/api/admin/videos/vid_done/give-back")).s === 400);
+    ok("give the old account credits", (await req("a", "POST", "/api/admin/users/u_old/credits", { credits: 100, days: 7, usd: 0 })).s === 200 && (await req("o", "GET", "/api/me")).d.creditsLeft === 100);
+  }
+  const id = (await req("a", "POST", "/api/admin/users", { name: "G", email: "g@t.co", password: "secret1", })).d.users.find((u) => u.email === "g@t.co").id;
+  await req("u", "POST", "/api/login", { email: "g@t.co", password: "secret1" });
+  await req("a", "POST", `/api/admin/users/${id}/credits`, { credits: 12000, days: 1, usd: 300 });
+  const g = (prompt) => req("u", "POST", "/api/videos", { prompt, model: "studio", duration: 10 });
+  shift = 86400000 - 1500; // just before the end
+  const last = await g("last one [ok]"); ok("just before the end: starts", last.s === 200, last);
+  await sleep(1600);
+  const me = (await req("u", "GET", "/api/me")).d; ok("after 24:00: credits are gone", me.creditsExpired && me.creditsLeft === 0, me);
+  const no = await g("too late [ok]"); ok("after the end: refused", no.s === 402 && /expired/.test(no.d.error), no);
+  for (let i = 0; i < 60; i++) { const v = (await req("u", "GET", "/api/videos")).d.videos[0]; if (v.status === "completed") break; await sleep(250); }
+  const v = (await req("u", "GET", "/api/videos")).d.videos; ok("the one already running still finishes", v.length === 1 && v[0].status === "completed", v);
+  ok("no give-back after the week", (await req("a", "POST", `/api/admin/videos/${v[0].id}/give-back`)).s === 400);
+  await req("a", "POST", `/api/admin/users/${id}/credits`, { credits: 12000, days: 7, usd: 300 });
+  ok("renewed: exactly 12,000", (await req("u", "GET", "/api/me")).d.creditsLeft === 12000);
+  console.log(bad ? bad + " FAILED" : "all expiry tests passed"); process.exit(bad ? 1 : 0);
+})().catch((e) => { console.error("TEST ERROR", e); process.exit(1); });

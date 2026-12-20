@@ -1,0 +1,60 @@
+/* ───────── Drawer ───────── */
+.drawer { position: fixed; inset: 0; z-index: 60; }
+.drawer-backdrop { position: absolute; inset: 0; background: rgba(4,4,6,.6); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: fade-in .25s var(--ease) both; }
+.drawer-panel {
+  position: absolute; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); overflow-y: auto;
+  background: var(--surface); border-left: 1px solid var(--line-2); box-shadow: -30px 0 80px -20px rgba(0,0,0,.8);
+  padding: 24px; display: flex; flex-direction: column; gap: 20px; animation: drawer-in .35s var(--ease) both;
+  scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent;
+}
+@keyframes drawer-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.drawer-close { position: absolute; top: 14px; right: 14px; }
+#drawerBody { display: flex; flex-direction: column; gap: 20px; }
+.d-head { padding-right: 40px; display: flex; flex-direction: column; gap: 8px; }
+.d-head h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.015em; }
+.d-media { position: relative; border-radius: 14px; overflow: hidden; background: #000; }
+.d-media video { display: block; width: 100%; max-height: 340px; object-fit: contain; background: #000; }
+.d-media .poster { position: absolute; inset: 0; }
+.d-prompt { font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; padding: 12px 14px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line); max-height: 180px; overflow-y: auto; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 9px 16px; font-size: 13px; }
+.kv dt { color: var(--faint); }
+.kv dd { text-align: right; font-family: var(--mono); font-size: 12.5px; word-break: break-all; }
+.kv dd.text { font-family: var(--font); font-size: 13px; }
+.d-section { display: flex; flex-direction: column; gap: 10px; }
+.d-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.code { font: 400 11.5px/1.55 var(--mono); color: var(--muted); background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; word-break: break-all; max-height: 160px; overflow-y: auto; }
+
+/* ───────── Dialog ───────── */
+.dialog { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 20px; }
+.dialog-backdrop { position: absolute; inset: 0; background: rgba(4,4,6,.72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); animation: fade-in .2s var(--ease) both; }
+.dialog-panel {
+  position: relative; width: min(460px, 100%); padding: 22px; border-radius: 18px; background: var(--surface-2); border: 1px solid var(--line-2);
+  box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px; animation: modal-in .3s var(--ease) both;
+}
+.dialog-panel h3 { font-size: 16px; font-weight: 600; }
+.dialog-panel > p { font-size: 13px; color: var(--muted); margin-top: -8px; }
+.form-row { display: flex; flex-direction: column; gap: 6px; }
+.form-row label { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+.form-row .field, .form-row .select { width: 100%; height: 40px; background: var(--surface); }
+.form-row small { font-size: 11.5px; color: var(--faint); }
+.form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.stepper { display: flex; gap: 8px; align-items: stretch; }
+.stepper .field { text-align: center; font: 600 18px var(--mono); }
+.stepper .btn { width: 44px; padding: 0; font-size: 18px; }
+.quick { display: flex; gap: 6px; flex-wrap: wrap; }
+.quick button { height: 30px; padding: 0 11px; border-radius: 8px; font: 500 12px var(--mono); color: var(--muted); background: var(--surface); border: 1px solid var(--line); transition: all .2s var(--ease); }
+.quick button:hover { color: var(--text); border-color: var(--line-2); }
+.preview-line { font-size: 13px; color: var(--muted); padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px dashed var(--line-2); }
+.preview-line b { color: var(--text); font-family: var(--mono); }
+
+/* Settings */
+.setting { display: flex; align-items: center; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.setting:last-child { border-bottom: 0; }
+.setting-text { flex: 1; }
+.setting-text b { display: block; font-size: 13.5px; font-weight: 500; }
+.setting-text small { display: block; font-size: 12px; color: var(--faint); margin-top: 2px; }
+.setting .field { width: 140px; text-align: right; font-family: var(--mono); }
+.toggle { position: relative; display: inline-flex; cursor: pointer; }
+.toggle input { display: none; }
+.toggle input:checked + .switch { background: var(--accent); }
+.toggle input:checked + .switch::after { transform: translateX(14px); }
