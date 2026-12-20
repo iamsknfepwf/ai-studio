@@ -6,7 +6,7 @@ const API_PER_CREDIT = 2; // one customer credit may cover at most this many kie
 // studio = Muse 2, pro = HappyWan, picture = Seedream 5.5
 const RATES = {
   studio: { "720p": 6 },                      // per second
-  pro: { "720p": 20, "1080p": 40 },      // per second, uploaded reference videos included
+  pro: { "1080p": 40 },      // per second, uploaded reference videos included
   picture: { "1K": 3.6, "2K": 6.3 },         // per image
 };
 const PER_IMAGE = { picture: 1.44 };         // per uploaded image

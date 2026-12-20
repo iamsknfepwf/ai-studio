@@ -73,7 +73,7 @@ at the owner's explicit request for full control.
 | Model | Customer pays | kie.ai charges |
 |---|---|---|
 | Studio Video 720p | 3 / second | 6 / second |
-| HappyWan 720p / 1080p | 10 / 20 per second | 20 / 40 per second |
+| HappyWan 1080p | 20 per second | 40 per second |
 | Seedream 5.5 1K / 2K | 2 / 4 per image, +1 per uploaded image | 3.6 / 6.3, +1.44 |
 
 (Default prices only — the admin can set any of these to anything, any time, in Models & pricing.)

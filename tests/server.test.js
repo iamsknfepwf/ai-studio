@@ -44,7 +44,7 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   const done = (id) => until(async () => { const v = (await snap()).videos.find((x) => x.id === id); return ["completed", "failed"].includes(v.status) && v; });
   const jobs = [
     ["Studio 30s = 90", { model: "studio", duration: 30 }, 90, 180],
-    ["HappyWan 720p 10s = 100", { model: "pro", quality: "720p", duration: 10 }, 100, 200],
+    ["HappyWan 1080p 5s = 100", { model: "pro", quality: "1080p", duration: 5 }, 100, 200],
     ["HappyWan 1080p 45s = 900", { model: "pro", quality: "1080p", duration: 45 }, 900, 1800],
     ["Seedream 1K = 2", { model: "picture", quality: "1K" }, 2, 3.6],
     ["Seedream 2K = 4", { model: "picture", quality: "2K" }, 4, 6.3],
@@ -81,8 +81,8 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   ok("1K edit + 5 images = 7", ed.s === 200 && ed.d.credits === 7, ed.d);
   ok("someone else's upload is refused", (await week(c2, { credits: 100 })).s === 200 && (await gen("other", { model: "picture", references: { images: [img[0]] } })).s === 400);
   const v42 = await up("cred", "video", "video/mp4", mp4(4.2)); ok("upload reports its measured length", Math.abs(v42.seconds - 4.2) < 0.01);
-  const hv = await gen("cred", { model: "pro", quality: "720p", duration: 5, references: { videos: [v42.url] } });
-  ok("HappyWan 5s + 4.2s reference = 100", hv.d.credits === 100, hv.d); const hve = await done(hv.d.id); ok("its real cost is covered", hve.kie.creditsConsumed <= 200);
+  const hv = await gen("cred", { model: "pro", quality: "1080p", duration: 5, references: { videos: [v42.url] } });
+  ok("HappyWan 5s + 4.2s reference = 200", hv.d.credits === 200, hv.d); const hve = await done(hv.d.id); ok("its real cost is covered", hve.kie.creditsConsumed <= 400);
   const junk = await up("cred", "video", "video/mp4", Buffer.alloc(200)), long = await up("cred", "video", "video/mp4", mp4(50));
   ok("unreadable or too long reference refused", (await gen("cred", { model: "pro", duration: 5, references: { videos: [junk.url] } })).s === 400 && (await gen("cred", { model: "pro", duration: 5, references: { videos: [long.url] } })).s === 400);
   const wrong = await gen("cred", { model: "pro", duration: 5, references: { images: [v42.url] } }); ok("a video can't be passed off as a free image", wrong.s === 400);
