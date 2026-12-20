@@ -1,12 +1,13 @@
 /* ─────────────────────────────────────────────────────────────
-   Studio — customer app (Muse Video 2.0 via our backend)
-   Plain JS, no build step. Works in demo mode without a server.
+   Studio — customer app (talks only to our own backend)
+   Plain JS, no build step. Models and prices: models.js.
    ───────────────────────────────────────────────────────────── */
 (() => {
 "use strict";
 
 const C = window.STUDIO_CONFIG;
-const M = C.model;
+const { MODELS, quote, applyRates } = window.StudioModels;
+let M = MODELS.studio; // the model picked right now
 const KINDS = ["image", "video", "audio"];
 const LABEL = { image: "Image", video: "Video", audio: "Audio" };
 const ACTIVE = ["queued", "waiting", "queuing", "generating"];
@@ -49,7 +50,11 @@ function fmtBytes(b) {
   while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
   return `${b.toFixed(b < 10 && i ? 1 : 0)} ${u[i]}`;
 }
-const fmtVideos = (n) => `${Number(n || 0).toLocaleString()} video${n === 1 ? "" : "s"}`;
+const fmtN = (n) => Number(n || 0).toLocaleString();
+const fmtCredits = (n) => `${fmtN(n)} credit${n === 1 ? "" : "s"}`;
+const modelOf = (v) => MODELS[v.model] || MODELS.studio;
+const noun = (v) => modelOf(v).kind; // "video" or "image"
+const Noun = (v) => (noun(v) === "image" ? "Image" : "Video");
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 function toast(msg, type = "") {
@@ -71,16 +76,16 @@ const ratioCss = (v) => {
   return /^\d+:\d+$/.test(v.ratio) ? v.ratio.replace(":", " / ") : "16 / 9";
 };
 
-// ───────── videos left (allowance set by the admin) ─────────
-// Each SUCCESSFUL video uses 1; failed ones don't. Videos still generating
-// are reserved, so you can't start more than you have left.
-const inProgress = () => state.videos.filter(isActive).length;
-function videosAvailable() {
-  const left = state.me?.videosLeft;
-  return left == null ? null : Math.max(0, left - inProgress());
+// ───────── credits ─────────
+// The server takes credits off when something starts and returns them if it fails.
+const creditsEnded = () => !!state.me?.creditsEndAt && (state.me.creditsExpired || now() >= state.me.creditsEndAt);
+const creditsLeft = () => (!state.me || creditsEnded() ? 0 : state.me.creditsLeft);
+function price() {
+  const secs = state.refs.video.map((r) => r.seconds ?? r.duration ?? 0);
+  return quote({ model: M.id, quality: state.quality, duration: state.duration, images: state.refs.image.length, videoSeconds: secs });
 }
 
-// ───────── API: real backend or demo ─────────
+// ───────── API ─────────
 const httpApi = {
   async me() { return getJSON("/me"); },
   async list() { return (await getJSON("/videos")).videos || []; },
@@ -93,7 +98,7 @@ const httpApi = {
   uploadOnce(file, kind, onProgress) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      // raw file body; the server forwards it to kie.ai's upload API
+      // raw file body
       xhr.open("POST", `${C.apiBase}/uploads?kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(file.name)}`);
       xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
       xhr.withCredentials = true;
@@ -124,7 +129,7 @@ const httpApi = {
   downloadHref(v) { return `${C.apiBase}/videos/${encodeURIComponent(v.id)}/download`; },
 };
 // Repeats a call after connection problems or while the server restarts.
-// Clear answers from our server (wrong password, no videos left, paused…) are never repeated.
+// Clear answers from our server (wrong password, no credits left, paused…) are never repeated.
 async function retry(fn, tries = 4) {
   for (let n = 1; ; n++) {
     try { return await fn(); }
@@ -154,99 +159,16 @@ async function sendJSON(method, path, body) {
   return d;
 }
 
-// Demo: simulates kie.ai's states (waiting → queuing → generating → success/fail)
-const demoApi = (() => {
-  const KEY = "studio-demo-v2";
-  const listeners = new Map();
-  let db = load();
-  function load() {
-    const fresh = { videos: [], videosLeft: C.quota.demoStart };
-    try { return JSON.parse(localStorage.getItem(KEY)) || fresh; }
-    catch { return fresh; }
-  }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} }
-  // The admin panel (demo) can change videosLeft in the same storage: always re-read it first.
-  function syncLeft() { const fresh = load(); if (typeof fresh.videosLeft === "number") db.videosLeft = fresh.videosLeft; }
-  function adminDemo() { try { return JSON.parse(localStorage.getItem("studio-admin-demo-v1")) || null; } catch { return null; } }
-  function emit(v) { syncLeft(); save(); (listeners.get(v.id) || []).forEach((fn) => fn({ ...v })); }
-  const palettes = [["#4c1d95", "#be185d"], ["#0e7490", "#7c3aed"], ["#9a3412", "#db2777"], ["#1e3a8a", "#0f766e"], ["#713f12", "#9333ea"], ["#065f46", "#1d4ed8"]];
-  function run(v) {
-    const T = v.typicalSeconds * 1000 * 0.22; // demo runs ~4–5× faster than real
-    const step = (ms, fn) => setTimeout(() => { const cur = db.videos.find((x) => x.id === v.id); if (cur) { fn(cur); emit(cur); } }, ms);
-    step(700, (x) => { x.status = "waiting"; x.taskId = "task_muse_" + Date.now(); x.timestamps.submittedAt = now(); });
-    step(700 + 1500 + Math.random() * 1500, (x) => { x.status = "queuing"; });
-    const startAt = 4000 + Math.random() * 2500;
-    step(startAt, (x) => { x.status = "generating"; x.timestamps.startedAt = now(); });
-    step(startAt + T, (x) => {
-      syncLeft();
-      if (Math.random() < 0.12) {
-        x.status = "failed"; x.timestamps.failedAt = now();
-        x.error = "The model couldn't make this video. Try rewording the prompt.";
-        x.usedVideo = false; // failed videos don't count
-      } else {
-        x.status = "completed"; x.timestamps.completedAt = now();
-        x.usedVideo = true; db.videosLeft = Math.max(0, db.videosLeft - 1); // 1 successful video = 1 used
-        x.actualDuration = x.duration > 0 ? x.duration : 8 + Math.round(Math.random() * 10);
-        const sizes = { "16:9": [1280, 720], "9:16": [720, 1280], "1:1": [720, 720], "4:3": [960, 720], "3:4": [720, 960], "21:9": [1344, 576], auto: [1280, 720] };
-        [x.width, x.height] = sizes[x.ratio] || sizes["16:9"];
-      }
-    });
-  }
-  // resume demo jobs after a reload
-  setTimeout(() => db.videos.filter(isActive).forEach((v) => {
-    v.status = "failed"; v.timestamps.failedAt = now(); v.error = "Interrupted (demo reload)"; emit(v);
-  }), 0);
-  return {
-    async me() { syncLeft(); return { name: "Demo user", videosLeft: db.videosLeft }; },
-    async list() { return db.videos.map((v) => ({ ...v })); },
-    async create(p) {
-      syncLeft();
-      const admin = adminDemo();
-      if (admin?.settings?.paused) throw Object.assign(new Error("Generation is paused"), { status: 503 });
-      if (admin?.users?.find((u) => u.id === "u_demo")?.status === "blocked") throw Object.assign(new Error("Account blocked"), { status: 403 });
-      if (db.videosLeft - db.videos.filter(isActive).length <= 0) throw Object.assign(new Error("No videos left"), { status: 402 });
-      const [p1, p2] = palettes[Math.floor(Math.random() * palettes.length)];
-      const v = {
-        id: "vid_" + uid(), taskId: null, status: "queued",
-        prompt: p.prompt, ratio: p.ratio, duration: p.duration, actualDuration: null,
-        width: null, height: null, resolution: M.resolution, sound: true,
-        references: p.references, previousVideoId: p.previousVideoId || null,
-        usedVideo: null, // true once it succeeds (uses 1 video), false if it fails
-        typicalSeconds: M.typicalSeconds(p.duration),
-        videoUrl: null, error: null, demo: { p1, p2 },
-        timestamps: { requestedAt: now(), submittedAt: null, startedAt: null, completedAt: null, failedAt: null },
-      };
-      db.videos.unshift(v); save(); run(v);
-      return { ...v };
-    },
-    upload(file, kind, onProgress) {
-      return new Promise((resolve) => {
-        let p = 0;
-        const t = setInterval(() => {
-          p = Math.min(1, p + 0.18 + Math.random() * 0.2); onProgress(p);
-          if (p >= 1) { clearInterval(t); resolve({ url: URL.createObjectURL(file), demo: true }); }
-        }, 140);
-      });
-    },
-    subscribe(id, fn) {
-      if (!listeners.has(id)) listeners.set(id, []);
-      listeners.get(id).push(fn);
-      return () => listeners.set(id, (listeners.get(id) || []).filter((f) => f !== fn));
-    },
-    downloadHref() { return null; },
-  };
-})();
-
 // ───────── state ─────────
 const state = {
-  demo: false,
-  api: null,
+  api: httpApi,
   videos: [],
   filter: "all",
   search: "",
+  quality: M.defaultQuality,
+  planKey: null,
   ratio: M.defaultRatio,
   duration: M.duration.default,
-  autoDuration: false,
   refs: { image: [], video: [], audio: [] },
   continueFrom: null,
   me: null,
@@ -260,9 +182,10 @@ const els = {
   gallery: $("#gallery"), empty: $("#emptyState"), noResults: $("#noResults"), ideas: $("#ideas"),
   prompt: $("#prompt"), hl: $("#promptHl"), menu: $("#mentionMenu"),
   refs: $("#refs"), fileInput: $("#fileInput"), composer: $("#composer"),
+  modelBtn: $("#modelBtn"), modelPop: $("#modelPop"), modelLabel: $("#modelLabel"),
   ratioBtn: $("#ratioBtn"), ratioPop: $("#ratioPop"), ratioIcon: $("#ratioIcon"), ratioLabel: $("#ratioLabel"),
   durBtn: $("#durBtn"), durPop: $("#durPop"), durLabel: $("#durLabel"), durValue: $("#durValue"),
-  durRange: $("#durRange"), durAuto: $("#durAuto"), durPresets: $("#durPresets"),
+  durRange: $("#durRange"), durPresets: $("#durPresets"),
   estimate: $("#estimate"), generate: $("#generateBtn"), hint: $("#composerHint"),
   continueBar: $("#continueBar"), continueThumb: $("#continueThumb"),
   modal: $("#modal"), balance: $("#balanceValue"), search: $("#search"),
@@ -296,17 +219,12 @@ function progressOf(v) {
   if (v.status === "queuing") return 6;
   if (v.status === "generating") {
     const start = v.timestamps.startedAt || v.timestamps.submittedAt || v.timestamps.requestedAt;
-    const typical = (v.typicalSeconds || 120) * (state.demo ? 0.22 : 1);
+    const typical = (v.typicalSeconds || 120) ;
     return Math.min(95, Math.round(8 + ((now() - start) / 1000 / typical) * 87));
   }
   return 0;
 }
 
-function posterHTML(v, big = false) {
-  const p = v.demo || { p1: "#4c1d95", p2: "#be185d" };
-  return `<div class="poster poster-demo" style="--p1:${esc(p.p1)};--p2:${esc(p.p2)}">
-    <span class="poster-play"><svg viewBox="0 0 24 24" width="${big ? 26 : 20}" height="${big ? 26 : 20}"><path d="M8 5.5v13l11-6.5z" fill="#fff"/></svg></span></div>`;
-}
 const ICON = {
   download: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0-4-4m4 4 4-4"/><path d="M4 17v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"/></svg>`,
   cont: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h12m0 0-5-5m5 5-5 5"/><path d="M20 5v14"/></svg>`,
@@ -339,22 +257,22 @@ function cardInner(v) {
       <div class="gen-stage" data-stage>${esc(stageText(v))}</div>
       <div class="gen-time" data-elapsed>${fmtElapsed(now() - v.timestamps.requestedAt)}</div></div>`;
   } else if (v.status === "failed") {
-    media = `<div class="fail"><span class="fail-icon">${ICON.alert}</span><b>This video couldn't be made</b>
-      <span>It didn't use any of your videos.</span></div>`;
+    media = `<div class="fail"><span class="fail-icon">${ICON.alert}</span><b>This ${noun(v)} couldn't be made</b>
+      <span>${v.credits ? "Your credits were returned." : "You weren't charged."}</span></div>`;
   } else if (isExpired(v)) {
-    media = `<div class="expired"><b>Expired</b><span>Videos stay available for ${keepText()} after they're ready. Download them right away next time.</span></div>`;
+    media = `<div class="expired"><b>Expired</b><span>${Noun(v)}s stay available for ${keepText()} after they're ready. Download them right away next time.</span></div>`;
+  } else if (v.videoUrl && noun(v) === "image") {
+    media = `<img src="${esc(v.videoUrl)}" alt="" loading="lazy" data-result>`;
   } else if (v.videoUrl) {
     media = `<video src="${esc(v.videoUrl)}" muted loop playsinline preload="metadata"></video>`;
-  } else {
-    media = posterHTML(v);
-  }
+  } else media = "";
   const statusClass = isActive(v) ? "s-active" : `s-${v.status}`;
   const statusText = isActive(v) ? stageText(v) : v.status === "completed" ? (isExpired(v) ? "Expired" : "Ready") : "Failed";
   const expChip = v.status === "completed" && !isExpired(v) && v.expiresAt ? `<span class="chip expiring" data-expires="${v.expiresAt}">${esc(expiresText(v))}</span>` : "";
   const actions = v.status === "completed" && !isExpired(v) ? `
     <div class="card-actions">
       <button class="card-action" data-act="download" title="Download">${ICON.download}</button>
-      <button class="card-action" data-act="continue" title="Continue this video">${ICON.cont}</button>
+      ${modelOf(v).canContinue ? `<button class="card-action" data-act="continue" title="Continue this video">${ICON.cont}</button>` : ""}
     </div>` : v.status === "failed" ? `
     <div class="card-actions"><button class="card-action" data-act="reuse" title="Try again with this prompt">${ICON.reuse}</button></div>` : "";
   return `
@@ -362,7 +280,7 @@ function cardInner(v) {
     <div class="card-overlay">
       <div class="card-top">
         <span class="status-pill ${statusClass}"><i></i>${esc(statusText)}</span>
-        <span class="card-meta">${expChip}<span class="chip">${esc(durText(v))}</span></span>
+        <span class="card-meta">${expChip}<span class="chip">${esc(noun(v) === "image" ? v.quality : durText(v))}</span></span>
       </div>
       <div class="card-bottom">
         <div class="card-prompt">${esc(v.prompt)}</div>
@@ -412,7 +330,7 @@ function renderGallery() {
       el.classList.toggle("is-active", isActive(v));
       el.classList.toggle("is-failed", v.status === "failed");
       // Landscape videos take two columns so they aren't tiny next to portrait ones.
-      const landscape = v.width && v.height ? v.width / v.height > 1.2 : ["16:9", "21:9", "4:3", "auto"].includes(v.ratio);
+      const landscape = v.width && v.height ? v.width / v.height > 1.2 : ["16:9", "21:9", "4:3", "3:2"].includes(v.ratio) || (v.ratio === "auto" && noun(v) === "video");
       el.classList.toggle("wide", landscape);
     }
     const want = prev ? prev.nextSibling : els.gallery.firstChild;
@@ -438,6 +356,15 @@ setInterval(() => {
   if (modalId) { const v = state.videos.find((x) => x.id === modalId); if (v && isActive(v)) renderModal(v, true); }
 }, 1000);
 
+// Images don't report their size: take it from the picture itself, so it isn't cropped.
+els.gallery.addEventListener("load", (e) => {
+  if (!e.target.matches?.("img[data-result]")) return;
+  const v = state.videos.find((x) => x.id === e.target.closest(".card").dataset.id);
+  if (!v || v.width) return;
+  v.width = e.target.naturalWidth; v.height = e.target.naturalHeight;
+  e.target.closest(".card-media").style.aspectRatio = ratioCss(v);
+}, true);
+
 // hover-to-play
 els.gallery.addEventListener("mouseover", (e) => {
   const vid = e.target.closest(".card")?.querySelector("video");
@@ -461,11 +388,11 @@ els.gallery.addEventListener("keydown", (e) => {
 function upsertVideo(v) {
   const i = state.videos.findIndex((x) => x.id === v.id);
   const before = i >= 0 ? state.videos[i] : null;
-  if (i >= 0) state.videos[i] = { ...state.videos[i], ...v }; else state.videos.unshift(v);
+  if (i >= 0) state.videos[i] = { ...before, ...v, width: v.width || before.width, height: v.height || before.height }; else state.videos.unshift(v);
   const cur = state.videos.find((x) => x.id === v.id);
   if (before && isActive(before) && !isActive(cur)) {
-    if (cur.status === "completed") toast("Your video is ready", "ok");
-    else toast("A video couldn't be made — it didn't use any of your videos", "err");
+    if (cur.status === "completed") toast(`Your ${noun(cur)} is ready`, "ok");
+    else toast(cur.credits ? `${Noun(cur)} couldn't be made. ${fmtCredits(cur.credits)} returned` : "A video couldn't be made. You weren't charged", "err");
     refreshMe();
     if (subs.has(cur.id)) { subs.get(cur.id)(); subs.delete(cur.id); }
   }
@@ -478,10 +405,9 @@ function track(v) {
 }
 
 function doAction(act, v) {
-  if ((act === "download" || act === "continue") && isExpired(v)) return toast("This video has expired", "warn");
+  if ((act === "download" || act === "continue") && isExpired(v)) return toast(`This ${noun(v)} has expired`, "warn");
   if (act === "download") {
     const href = state.api.downloadHref(v);
-    if (!href) return toast("Demo mode: there's no real file to download", "warn");
     const a = document.createElement("a"); a.href = href; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
   } else if (act === "continue") {
     setContinue(v); closeModal(); els.prompt.focus();
@@ -491,8 +417,9 @@ function doAction(act, v) {
 }
 function reuse(v) {
   els.prompt.value = v.prompt;
+  if (state.me?.models?.includes(modelOf(v).id)) setModel(modelOf(v).id, v.quality);
   setRatio(v.ratio);
-  if (v.duration > 0) { state.autoDuration = false; setDuration(v.duration); } else { state.autoDuration = true; setDuration(state.duration); }
+  setDuration(v.duration > 0 ? v.duration : state.duration);
   syncPrompt(); els.prompt.focus();
   toast("Prompt and settings loaded");
 }
@@ -587,7 +514,7 @@ els.prompt.addEventListener("keydown", (e) => {
 // ═════════ Composer: references ═════════
 function kindOf(file) {
   const t = (file.type || "").toLowerCase();
-  for (const k of KINDS) if (M.types[k].includes(t)) return k;
+  for (const m of [M, MODELS.studio]) for (const k of KINDS) if (m.types[k].includes(t)) return k;
   const ext = (file.name.split(".").pop() || "").toLowerCase();
   if (["jpg", "jpeg", "png", "webp"].includes(ext)) return "image";
   if (["mp4", "mov"].includes(ext)) return "video";
@@ -604,6 +531,27 @@ function mediaDuration(url, kind) {
   });
 }
 const totalVideoSeconds = () => state.refs.video.reduce((s, r) => s + (r.duration || 0), 0);
+const totalAudioSeconds = () => state.refs.audio.reduce((s, r) => s + (r.duration || 0), 0);
+// Files stay attached when you switch model, so check them against the model picked now.
+function refIssue() {
+  const L = M.limits;
+  for (const k of KINDS) {
+    const list = state.refs[k], max = L[k + "s"], word = LABEL[k].toLowerCase();
+    if (!list.length) continue;
+    if (!max) return `${M.name} doesn't use ${word} references. Remove them or pick another model.`;
+    if (list.length > max) return `${M.name} takes up to ${max} ${word} references.`;
+    const big = list.find((r) => r.size > L[k + "Bytes"]);
+    if (big) return `${big.name} is too large for ${M.name} (max ${fmtBytes(L[k + "Bytes"])}).`;
+    const odd = list.find((r) => r.type && !M.types[k].includes(r.type));
+    if (odd) return `${odd.name}: ${M.name} can't use this file type.`;
+  }
+  if (totalVideoSeconds() > L.videoTotalSeconds + 0.05) return `${M.name}: reference videos can total up to ${L.videoTotalSeconds}s.`;
+  if (L.audioTotalSeconds && totalAudioSeconds() > L.audioTotalSeconds + 0.05) return `${M.name}: reference audio can total up to ${L.audioTotalSeconds}s.`;
+  const clip = L.clipMinSeconds && [...state.refs.video, ...state.refs.audio].find((r) => r.duration && r.duration < L.clipMinSeconds);
+  if (clip) return `${clip.name} is too short: at least ${L.clipMinSeconds}s.`;
+  if (M.billInputVideo && state.refs.video.some((r) => r.status === "ready" && !r.seconds)) return "We couldn't read the length of a reference video. Save it as a normal MP4 and add it again.";
+  return null;
+}
 const totalAudioBytes = () => state.refs.audio.reduce((s, r) => s + r.size, 0);
 
 async function addFiles(fileList) {
@@ -612,12 +560,13 @@ async function addFiles(fileList) {
     const kind = kindOf(file);
     if (!kind) { toast(`${file.name}: use JPG/PNG/WEBP images, MP4/MOV videos or WAV/MP3/OGG/FLAC/M4A audio`, "err"); continue; }
     const max = { image: L.images, video: L.videos, audio: L.audios }[kind];
+    if (!max) { toast(`${M.name} doesn't use ${LABEL[kind].toLowerCase()} references`, "warn"); continue; }
     if (state.refs[kind].length >= max) { toast(`Up to ${max} ${LABEL[kind].toLowerCase()} references`, "warn"); continue; }
     if (kind === "image" && file.size > L.imageBytes) { toast(`${file.name} is over ${fmtBytes(L.imageBytes)}`, "err"); continue; }
     if (kind === "video" && file.size > L.videoBytes) { toast(`${file.name} is over ${fmtBytes(L.videoBytes)}`, "err"); continue; }
     if (kind === "audio" && totalAudioBytes() + file.size > L.audioTotalBytes) { toast(`Audio references can total up to ${fmtBytes(L.audioTotalBytes)}`, "err"); continue; }
 
-    const ref = { id: uid(), kind, name: file.name, size: file.size, previewUrl: URL.createObjectURL(file), url: null, status: "uploading", progress: 0, duration: null, error: null };
+    const ref = { id: uid(), kind, name: file.name, size: file.size, type: (file.type || "").toLowerCase(), seconds: null, previewUrl: URL.createObjectURL(file), url: null, status: "uploading", progress: 0, duration: null, error: null };
     state.refs[kind].push(ref);
     renderRefs(); syncPrompt();
 
@@ -636,7 +585,7 @@ async function addFiles(fileList) {
 function startUpload(ref) {
   ref.status = "uploading"; ref.progress = 0; renderRefs(); updateHint();
   state.api.upload(ref.file, ref.kind, (p) => { ref.progress = p; updateRefProgress(ref); })
-    .then((d) => { ref.url = d.url; ref.status = "ready"; renderRefs(); updateHint(); })
+    .then((d) => { ref.url = d.url; ref.seconds = d.seconds ?? null; ref.status = "ready"; renderRefs(); updateHint(); })
     .catch((err) => { ref.status = "error"; ref.error = err.message; renderRefs(); updateHint(); });
 }
 function thumbHTML(r) {
@@ -650,6 +599,8 @@ function waveHTML(seed) {
   return `<div class="wave">${h}</div>`;
 }
 function renderRefs() {
+  if (M.autoNeedsImage) setRatio(state.ratio); // "Auto" is offered only while an image is attached
+  updateEstimate();
   const items = KINDS.flatMap((k) => state.refs[k].map((r, i) => ({ r, label: `${LABEL[k]}${i + 1}` })));
   els.refs.hidden = items.length === 0;
   els.refs.innerHTML = items.map(({ r, label }) => {
@@ -715,12 +666,49 @@ els.prompt.addEventListener("paste", (e) => {
 });
 
 // ═════════ Composer: ratio & duration ═════════
+const unit = (m) => (m.kind === "image" ? "image" : "sec");
+function renderModels() {
+  const ids = state.me?.models || ["studio"];
+  els.modelLabel.textContent = `${M.name} · ${state.quality}`;
+  els.modelPop.innerHTML = ids.map((id) => {
+    const m = MODELS[id]; if (!m) return "";
+    return `<div class="model-opt ${m === M ? "is-on" : ""}">
+      <div class="model-text"><b>${esc(m.name)}</b><small>${esc(m.about)}</small></div>
+      <div class="model-q">${m.qualities.map((q) => `<button type="button" data-model="${m.id}" data-q="${q.id}" class="${m === M && q.id === state.quality ? "is-on" : ""}" aria-pressed="${m === M && q.id === state.quality}"><span>${q.id}</span><small>${q.rate} / ${unit(m)}</small></button>`).join("")}</div>
+    </div>`;
+  }).join("") + `<div class="model-note">Prices in credits. Failed generations are free.</div>`;
+}
+function setModel(id, quality) {
+  M = MODELS[id] || MODELS.studio;
+  state.quality = M.qualities.some((q) => q.id === quality) ? quality : M.defaultQuality;
+  if (state.continueFrom && !M.canContinue) clearContinue();
+  const video = M.kind === "video";
+  $("#durGroup").hidden = !video; $("#soundBadge").hidden = !video;
+  if (video) {
+    const D = M.duration;
+    els.durRange.min = D.min; els.durRange.max = D.max;
+    $("#durTicks").innerHTML = [D.min, Math.round((D.min + D.max) / 2), D.max].map((s) => `<span>${s}s</span>`).join("");
+  }
+  els.prompt.maxLength = M.promptMax;
+  setPlaceholder();
+  setRatio(state.ratio); setDuration(state.duration); renderModels(); updateHint();
+}
+function setPlaceholder() {
+  els.prompt.placeholder = state.continueFrom ? "Describe what happens next in the previous video…"
+    : M.kind === "image" ? "Describe your image, or add one and say what to change…"
+    : "Describe your video — scene, action, camera, dialogue… Type @ to use a reference";
+}
+els.modelPop.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-model]"); if (!b) return;
+  setModel(b.dataset.model, b.dataset.q); closePops();
+});
 function setRatio(r) {
-  if (!M.ratios.some((x) => x.value === r)) r = M.defaultRatio;
+  const list = M.ratios.filter((x) => x.value !== "auto" || !M.autoNeedsImage || state.refs.image.length);
+  if (!list.some((x) => x.value === r)) r = M.defaultRatio;
   state.ratio = r;
   els.ratioIcon.innerHTML = ratioBox(r);
   els.ratioLabel.textContent = M.ratios.find((x) => x.value === r).label;
-  els.ratioPop.innerHTML = M.ratios.map((x) => `
+  els.ratioPop.innerHTML = list.map((x) => `
     <button class="ratio-opt ${x.value === r ? "is-on" : ""}" data-r="${x.value}" data-hint="${esc(x.hint)}">
       <span class="ratio-icon">${ratioBox(x.value)}</span>${esc(x.label)}</button>`).join("")
     + `<div class="ratio-hint">${esc(M.ratios.find((x) => x.value === r).hint)}</div>`;
@@ -737,21 +725,17 @@ els.ratioPop.addEventListener("mouseover", (e) => {
 
 function setDuration(d) {
   const D = M.duration;
+  if (!D) { updateEstimate(); return saveChoices(); }
   state.duration = Math.min(D.max, Math.max(D.min, Math.round(d)));
   els.durRange.value = state.duration;
-  els.durRange.disabled = state.autoDuration;
-  els.durAuto.checked = state.autoDuration;
-  els.durValue.textContent = state.autoDuration ? "Auto" : `${state.duration}s`;
-  els.durLabel.textContent = state.autoDuration ? "Auto" : `${state.duration}s`;
+  els.durValue.textContent = els.durLabel.textContent = `${state.duration}s`;
   const pct = ((state.duration - D.min) / (D.max - D.min)) * 100;
   els.durRange.style.background = `linear-gradient(90deg, #a855f7 ${pct}%, var(--surface-3) ${pct}%)`;
-  els.durPresets.innerHTML = D.presets.map((p) => `<button data-d="${p}" class="${!state.autoDuration && p === state.duration ? "is-on" : ""}">${p}s</button>`).join("");
+  els.durPresets.innerHTML = D.presets.map((p) => `<button data-d="${p}" class="${p === state.duration ? "is-on" : ""}">${p}s</button>`).join("");
   updateEstimate(); saveChoices();
 }
 els.durRange.addEventListener("input", () => setDuration(Number(els.durRange.value)));
-els.durPresets.addEventListener("click", (e) => { const b = e.target.closest("[data-d]"); if (b) { state.autoDuration = false; setDuration(Number(b.dataset.d)); } });
-els.durAuto.addEventListener("change", () => { state.autoDuration = els.durAuto.checked; setDuration(state.duration); });
-const currentDuration = () => (state.autoDuration ? M.duration.auto : state.duration);
+els.durPresets.addEventListener("click", (e) => { const b = e.target.closest("[data-d]"); if (b) setDuration(Number(b.dataset.d)); });
 
 // popovers
 function togglePop(btn, pop) {
@@ -760,57 +744,62 @@ function togglePop(btn, pop) {
   if (open) { pop.hidden = false; btn.setAttribute("aria-expanded", "true"); }
 }
 function closePops() {
-  [[els.ratioBtn, els.ratioPop], [els.durBtn, els.durPop]].forEach(([b, p]) => { p.hidden = true; b.setAttribute("aria-expanded", "false"); });
+  [[els.modelBtn, els.modelPop], [els.ratioBtn, els.ratioPop], [els.durBtn, els.durPop]].forEach(([b, p]) => { p.hidden = true; b.setAttribute("aria-expanded", "false"); });
 }
+els.modelBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePop(els.modelBtn, els.modelPop); });
 els.ratioBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePop(els.ratioBtn, els.ratioPop); });
 els.durBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePop(els.durBtn, els.durPop); });
 document.addEventListener("click", (e) => { if (!e.target.closest(".popover") && !e.target.closest(".ctrl-group")) closePops(); });
 
 function saveChoices() {
-  try { localStorage.setItem("studio-choices", JSON.stringify({ ratio: state.ratio, duration: state.duration, auto: state.autoDuration })); } catch {}
+  try { localStorage.setItem("studio-choices", JSON.stringify({ model: M.id, quality: state.quality, ratio: state.ratio, duration: state.duration })); } catch {}
 }
 function loadChoices() {
   try {
     const c = JSON.parse(localStorage.getItem("studio-choices") || "null");
-    if (c) { state.ratio = c.ratio || state.ratio; state.duration = c.duration || state.duration; state.autoDuration = !!c.auto; }
+    if (c) { if (MODELS[c.model]) state.savedModel = [c.model, c.quality]; state.ratio = c.ratio || state.ratio; state.duration = c.duration || state.duration; }
   } catch {}
 }
 
 // ═════════ Continue a video ═════════
 function setContinue(v) {
+  if (!state.me?.models?.includes("studio")) return toast("Continue isn't available right now", "warn");
+  if (!M.canContinue) setModel("studio");
   state.continueFrom = v;
   els.continueBar.hidden = false;
-  els.continueThumb.innerHTML = v.videoUrl ? `<video src="${esc(v.videoUrl)}" muted preload="metadata"></video>` : posterHTML(v);
-  els.prompt.placeholder = "Describe what happens next in the previous video…";
+  els.continueThumb.innerHTML = `<video src="${esc(v.videoUrl)}" muted preload="metadata"></video>`;
+  setPlaceholder();
   setRatio(v.ratio);
   updateHint();
 }
 function clearContinue() {
   state.continueFrom = null;
   els.continueBar.hidden = true;
-  els.prompt.placeholder = "Describe your video — scene, action, camera, dialogue… Type @ to use a reference";
+  setPlaceholder();
   updateHint();
 }
 $("#continueClear").addEventListener("click", clearContinue);
 
 // ═════════ Estimate, hints, validation ═════════
 function updateEstimate() {
-  const avail = videosAvailable();
-  if (avail == null) { els.estimate.innerHTML = ""; return; }
-  els.estimate.innerHTML = avail > 0
-    ? `Uses <b>1 video</b>`
-    : `<b style="color:var(--danger)">No videos left</b>`;
-  const busy = inProgress();
-  els.estimate.title = `${fmtVideos(state.me.videosLeft)} left${busy ? ` · ${busy} generating (reserved)` : ""} · failed videos don't count`;
+  if (!state.me) { els.estimate.innerHTML = ""; return; }
+  const p = price(), left = creditsLeft(), q = M.qualities.find((x) => x.id === state.quality);
+  const red = (t) => `<b style="color:var(--danger)">${t}</b>`;
+  els.estimate.innerHTML = creditsEnded() ? red("Credits ended") : !state.me.creditsEndAt ? red("No credits yet")
+    : `Costs ${p.credits > left ? red(fmtCredits(p.credits)) : `<b>${fmtCredits(p.credits)}</b>`}`;
+  els.estimate.title = (M.kind === "image"
+    ? `${q.rate} per image${state.refs.image.length ? ` + ${state.refs.image.length * M.perImage} for uploaded images` : ""}`
+    : `${p.seconds}s${p.inputSeconds ? ` + ${p.inputSeconds}s of reference video` : ""} × ${q.rate} credits`) + ` · you have ${fmtN(left)} · failed ones are free`;
 }
 function problems() {
   const out = { block: null, warn: null, action: null };
   const allRefs = KINDS.flatMap((k) => state.refs[k]);
   if (allRefs.some((r) => r.status === "uploading")) out.block = "Uploading references…";
   else if (allRefs.some((r) => r.status === "error")) out.block = "A reference failed to upload — tap it to retry, or remove it.";
+  if (!out.block) out.block = refIssue();
   const bad = [...els.prompt.value.matchAll(MENTION_RE)].filter((m) => !mentionValid(m[1], Number(m[2])));
   if (!out.block && bad.length) out.block = `${bad.map((m) => m[0]).join(", ")} doesn't match a reference you added.`;
-  if (!out.block && allRefs.length && !MENTION_RE.test(els.prompt.value)) {
+  if (!out.block && allRefs.length && M.kind === "video" && !MENTION_RE.test(els.prompt.value)) {
     out.warn = "Tell the model how to use your references — e.g. \"the woman from @Image1\".";
     out.action = "insertTags";
   }
@@ -821,6 +810,7 @@ function updateHint() {
   const p = problems();
   els.hint.className = "composer-hint" + (p.block ? " is-error" : "");
   if (p.block) els.hint.textContent = p.block;
+  else if (state.refs.video.length && M.billInputVideo) els.hint.textContent = `Your reference video adds ${price().inputSeconds}s to the price.`;
   else if (p.warn) els.hint.innerHTML = `${esc(p.warn)} <button type="button" data-hint-act="${p.action}">Add tags for me</button>`;
   else els.hint.textContent = "";
 }
@@ -837,24 +827,25 @@ els.hint.addEventListener("click", (e) => {
 async function generate() {
   if (state.generating) return;
   const prompt = els.prompt.value.trim();
-  if (!prompt) { toast("Describe your video first", "warn"); els.prompt.focus(); return; }
+  if (!prompt) { toast(`Describe your ${M.kind} first`, "warn"); els.prompt.focus(); return; }
   if (prompt.length > M.promptMax) { toast(`Prompt is too long (max ${M.promptMax.toLocaleString()} characters)`, "err"); return; }
+  if (prompt.length < M.promptMin) { toast("Please describe it in a few more words", "warn"); return; }
   const p = problems();
   if (p.block) { toast(p.block, "err"); return; }
   if (p.warn && !state.skipMentionCheck) { state.skipMentionCheck = true; toast("Tip: mention your references with @ — press Generate again to continue anyway", "warn"); return; }
-  if (state.continueFrom && !state.continueFrom.videoUrl && !state.demo) { toast("That video isn't available to continue", "err"); return; }
+  if (state.continueFrom && !state.continueFrom.videoUrl) { toast("That video isn't available to continue", "err"); return; }
 
-  const duration = currentDuration();
-  const avail = videosAvailable();
-  if (avail != null && avail <= 0) {
-    toast(inProgress() ? "Your remaining videos are already generating — wait for them to finish" : "No videos left — ask your admin to add more", "err");
+  const cost = price().credits;
+  if (cost > creditsLeft()) {
+    toast(creditsLeft() ? `Not enough credits: this costs ${fmtN(cost)}, you have ${fmtN(creditsLeft())}` : "No credits left. Ask your admin to add more", "err");
     return;
   }
 
   const payload = {
     prompt,
+    model: M.id, quality: state.quality, credits: cost,
     ratio: state.ratio,
-    duration,
+    duration: M.duration ? state.duration : null,
     references: {
       images: state.refs.image.map((r) => r.url),
       videos: state.refs.video.map((r) => r.url),
@@ -868,12 +859,12 @@ async function generate() {
   els.generate.innerHTML = `<span class="spinner"></span><span class="generate-label">Starting…</span>`;
   try {
     const v = await state.api.create(payload);
-    if (v.status === "failed") { upsertVideo(v); throw new Error("Couldn't start the video"); }
+    if (v.status === "failed") { upsertVideo(v); throw new Error("Couldn't start"); }
     // keep previews for the detail view
     v.refPreviews = KINDS.flatMap((k) => state.refs[k].map((r, i) => ({ kind: k, label: `${LABEL[k]}${i + 1}`, url: r.previewUrl, name: r.name })));
     upsertVideo(v);
     track(v);
-    toast(`Video started — usually ready in about ${Math.round((v.typicalSeconds || 120) / 60) || 1}–3 minutes`, "ok");
+    toast(noun(v) === "image" ? "Image started" : `Video started — usually ready in about ${Math.round((v.typicalSeconds || 120) / 60) || 1}–3 minutes`, "ok");
     els.prompt.value = "";
     KINDS.forEach((k) => (state.refs[k] = []));
     renderRefs(); clearContinue(); syncPrompt();
@@ -882,10 +873,11 @@ async function generate() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   } catch (err) {
     console.error("Generate failed:", err);
-    toast(err.status === 402 ? "No videos left — ask your admin to add more"
-      : err.status === 503 ? "Video generation is paused right now — try again later"
-      : err.status === 403 ? "Your account can't make videos right now — contact your admin"
+    if (err.data?.video) refreshMe();
+    toast([400, 402, 403].includes(err.status) && err.data?.error ? err.data.error
+      : err.status === 503 ? "Generation is paused right now — try again later"
       : err.status === 401 ? "Please sign in again" : "Something went wrong. Please try again.", "err");
+    if ([400, 402, 403].includes(err.status)) refreshMe();
   } finally {
     state.generating = false;
     els.generate.disabled = false;
@@ -931,10 +923,11 @@ function renderModal(v, liveOnly = false) {
   if (media.dataset.key !== key || media.dataset.id !== v.id) {
     media.dataset.key = key; media.dataset.id = v.id;
     if (isActive(v)) media.innerHTML = `<div class="gen"><div class="gen-pct" data-pct></div><div class="gen-bar"><span data-bar></span></div><div class="gen-stage" data-stage></div><div class="gen-time" data-elapsed></div></div>`;
-    else if (v.status === "failed") media.innerHTML = `<div class="fail"><span class="fail-icon">${ICON.alert}</span><b>This video couldn't be made</b><span>${esc(v.error || "Please try again.")}</span></div>`;
-    else if (isExpired(v)) media.innerHTML = `<div class="expired"><b>This video has expired</b><span>Videos stay available for ${keepText()} after they're ready.</span></div>`;
+    else if (v.status === "failed") media.innerHTML = `<div class="fail"><span class="fail-icon">${ICON.alert}</span><b>This ${noun(v)} couldn't be made</b><span>${esc(v.error || "Please try again.")}</span></div>`;
+    else if (isExpired(v)) media.innerHTML = `<div class="expired"><b>This ${noun(v)} has expired</b><span>${Noun(v)}s stay available for ${keepText()} after they're ready.</span></div>`;
+    else if (v.videoUrl && noun(v) === "image") media.innerHTML = `<img src="${esc(v.videoUrl)}" alt="">`;
     else if (v.videoUrl) media.innerHTML = `<video src="${esc(v.videoUrl)}" controls autoplay playsinline></video>`;
-    else media.innerHTML = posterHTML(v, true) + `<div class="chip" style="position:absolute;bottom:14px;left:50%;transform:translateX(-50%)">Demo preview — no real video</div>`;
+    else media.innerHTML = "";
   }
   if (isActive(v)) {
     const pct = progressOf(v);
@@ -955,8 +948,8 @@ function renderModal(v, liveOnly = false) {
   $("#modalPrompt").innerHTML = esc(v.prompt).replace(/@(Image|Video|Audio)\d+/g, (m) => `<span class="m">${m}</span>`);
   const tags = [
     v.ratio === "auto" ? "Auto ratio" : v.ratio,
-    v.duration > 0 ? `${v.duration}s requested` : "Auto length",
-    `${M.displayResolution || M.resolution} · Sound`,
+    ...(noun(v) === "image" ? [] : [v.duration > 0 ? `${v.duration}s requested` : "Auto length"]),
+    `${modelOf(v).name} · ${v.quality || "720p"}`,
   ];
   if (v.previousVideoId) tags.push("Continuation");
   $("#modalTags").innerHTML = tags.map((t) => `<span class="chip">${esc(t)}</span>`).join("");
@@ -965,8 +958,8 @@ function renderModal(v, liveOnly = false) {
 
   const done = v.status === "completed" && !isExpired(v);
   $("#modalActions").innerHTML = done
-    ? `<button class="btn primary" data-act="download">${ICON.download}Download MP4</button>
-       <button class="btn" data-act="continue">${ICON.cont}Continue</button>
+    ? `<button class="btn primary" data-act="download">${ICON.download}Download ${noun(v) === "image" ? "image" : "MP4"}</button>
+       ${modelOf(v).canContinue ? `<button class="btn" data-act="continue">${ICON.cont}Continue</button>` : ""}
        <button class="btn full" data-act="reuse">${ICON.reuse}Reuse prompt & settings</button>`
     : v.status === "failed"
     ? `<button class="btn primary full" data-act="reuse">${ICON.reuse}Try again with this prompt</button>`
@@ -1002,13 +995,13 @@ function factsHTML(v) {
   const rows = [
     ["Total time", end ? fmtDur(end - t.requestedAt) : isActive(v) ? fmtDur(now() - t.requestedAt) + "…" : "—"],
     ["Render time", t.startedAt && end ? fmtDur(end - t.startedAt) : "—"],
-    ["Length", v.actualDuration ? `${v.actualDuration}s` : v.duration > 0 ? `${v.duration}s (requested)` : "Auto"],
+    noun(v) === "video" && ["Length", v.actualDuration ? `${v.actualDuration}s` : v.duration > 0 ? `${v.duration}s (requested)` : "Auto"],
     ["Size", v.width && v.height ? `${v.width}×${v.height}` : "—"],
-    ["Videos used", v.status === "completed" ? "1" : v.status === "failed" ? "0 (failed — not counted)" : "1 reserved"],
-    ["Video ID", `<span data-copy="${esc(v.id)}" title="Copy" style="cursor:copy">${esc(v.id)}</span>`],
+    v.credits && ["Credits", v.status === "completed" ? fmtN(v.credits) : v.status === "failed" ? `0 (${fmtN(v.credits)} returned)` : `${fmtN(v.credits)} reserved`],
+    ["ID", `<span data-copy="${esc(v.id)}" title="Copy" style="cursor:copy">${esc(v.id)}</span>`],
   ];
   return `<div class="section-label" style="grid-column:1/-1;margin:0">Details</div>` +
-    rows.map(([k, val]) => `<dt>${esc(k)}</dt><dd>${val.startsWith("<span") ? val : esc(val)}</dd>`).join("");
+    rows.filter(Boolean).map(([k, val]) => `<dt>${esc(k)}</dt><dd>${val.startsWith("<span") ? val : esc(val)}</dd>`).join("");
 }
 
 // ═════════ Filters & search ═════════
@@ -1024,7 +1017,7 @@ els.search.addEventListener("input", () => { state.search = els.search.value; re
 async function refreshMe() {
   try {
     state.me = await state.api.me();
-    els.balance.textContent = state.me.videosLeft != null ? fmtVideos(state.me.videosLeft) : "—";
+    applyPlan();
     $("#avatarInitial").textContent = (state.me.name || "U").trim().charAt(0).toUpperCase();
     $("#accName").textContent = state.me.name || "";
     $("#accEmail").textContent = state.me.email || "";
@@ -1033,6 +1026,22 @@ async function refreshMe() {
     if (err.status === 401) showAuth();
   }
   updateEstimate();
+}
+
+const fmtDay = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+function applyPlan() {
+  const me = state.me;
+  els.balance.textContent = fmtCredits(creditsLeft());
+  const until = !me.creditsEndAt ? "No credits yet" : `${creditsEnded() ? "Credits ended on" : "Valid until"} ${fmtDateTime(me.creditsEndAt)}`;
+  $("#balance").title = `${fmtN(creditsLeft())} credits left. ${until}`;
+  $("#accPlan").textContent = until;
+  applyRates(me.rates);
+  // Redraw the controls only if the models or prices changed
+  const models = me.models || ["studio"], key = models.join() + JSON.stringify(me.rates);
+  if (key === state.planKey) return;
+  state.planKey = key;
+  const [id, q] = state.savedModel || [M.id, state.quality]; state.savedModel = null;
+  setModel(models.includes(id) ? id : models[0] || "studio", q);
 }
 
 // Sign in / out (real mode)
@@ -1054,7 +1063,6 @@ $("#authForm").addEventListener("submit", async (e) => {
 });
 $("#avatar").addEventListener("click", (e) => {
   e.stopPropagation();
-  if (state.demo) return toast("Demo mode — no account");
   $("#accountMenu").hidden = !$("#accountMenu").hidden;
 });
 document.addEventListener("click", (e) => { if (!e.target.closest("#accountMenu")) $("#accountMenu").hidden = true; });
@@ -1078,7 +1086,7 @@ setInterval(() => {
 // Safety net if live updates are interrupted: re-read running videos now and then,
 // and straight away when the internet comes back or the tab is opened again.
 async function resync() {
-  if (state.demo || !state.videos.some(isActive)) return;
+  if (!state.videos.some(isActive)) return;
   try { (await state.api.list()).forEach((v) => { const old = state.videos.find((x) => x.id === v.id); if (!old || isActive(old)) { upsertVideo(v); track(v); } }); } catch {}
 }
 setInterval(resync, 20000);
@@ -1091,7 +1099,7 @@ async function loadAll() {
   } catch (err) {
     console.error("Could not load videos:", err);
     if (err.status === 401) return showAuth();
-    toast("Couldn't load your videos", "err");
+    toast("Couldn't load your work", "err");
   }
   renderGallery();
   state.videos.filter(isActive).forEach(track);
@@ -1099,18 +1107,7 @@ async function loadAll() {
 }
 
 // ═════════ Init ═════════
-async function pickApi() {
-  if (C.demo === true) return true;
-  if (C.demo === false) return false;
-  if (location.protocol === "file:") return true;
-  // Demo only if there is no server at all (404). A server that is waking up is retried.
-  try { await getJSON("/health"); return false; } catch (e) { return e.status === 404; }
-}
 async function init() {
-  state.demo = await pickApi();
-  state.api = state.demo ? demoApi : httpApi;
-  $("#demoBanner").hidden = !state.demo;
-  $$("[data-res]").forEach((el) => (el.textContent = M.displayResolution || M.resolution));
 
   els.ideas.innerHTML = C.ideas.map((t, i) => `<button class="idea" data-idea="${i}"><small>Try</small>${esc(t)}</button>`).join("");
   els.ideas.addEventListener("click", (e) => {
@@ -1119,14 +1116,13 @@ async function init() {
   });
 
   loadChoices();
-  setRatio(state.ratio);
-  setDuration(state.duration);
+  setModel(...(state.savedModel || ["studio"]));
   syncPrompt();
   renderRefs();
 
   await loadAll();
-  // Demo: the admin panel (another tab) changed this user's videos → show it right away
-  addEventListener("storage", (e) => { if (state.demo && e.key === "studio-demo-v2") refreshMe(); });
+  // Credits or prices changed in admin → show it without a reload
+  setInterval(() => { if (state.me && !document.hidden) refreshMe(); }, 60000);
 }
 init();
 })();

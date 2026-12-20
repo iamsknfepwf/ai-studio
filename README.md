@@ -145,3 +145,26 @@ Main rule: **never repeat anything that could charge twice or add something twic
 - Backend + database with full tracking for the **admin panel**: per video, per customer, kie.ai credits used vs. charged, profit, kie.ai balance, reconciliation.
 - Copying finished videos to Cloudflare R2 (kie.ai deletes them after 14 days).
 - Brand name and logo (currently "Studio" placeholder), domain, VPS.
+
+## Weekly credits (several models)
+
+Everything is paid with customer credits (there is no "videos left" plan any more). Credits are given in
+Admin → Users: amount, days valid and what was paid. "Change credits" adds, removes, sets an exact number or
+moves the end date. Prices per model, on/off switches and the package defaults are in Admin → Settings.
+A price can't go below our kie.ai cost. Sections above that mention videos left, allowances, video sales,
+Auto length or demo mode describe the older version.
+
+| Model | Customer pays | kie.ai charges |
+|---|---|---|
+| Studio Video 720p (`muse/video-2-0`) | 3 / second | 6 / second |
+| HappyWan 720p / 1080p (`happywan/video`) | 10 / 20 per second | 20 / 40 per second |
+| Seedream 5.5 1K / 2K | 2 / 4 per image, +1 per uploaded image | 3.6 / 6.3, +1.44 |
+
+Customer prices: `public/models.js` (shared by page and server). Our costs: `costs.js` (server only). The server won't start if a price covers more than 2 kie.ai credits per customer credit.
+
+Rules
+- Credits left = granted − sum of `muse:ledger:<periodId>` (one named row per generation). Starting adds the row; failing for good removes it; success leaves it. Repeating either changes nothing, so nothing is charged or refunded twice.
+- Auto length is off with credits: the price must be known first.
+- HappyWan also bills uploaded reference videos. `media.js` measures their length on the server; each is rounded up to a whole second.
+- After 7 days nothing new can start; running ones finish. Renewing starts fresh, nothing rolls over.
+- `muse:cost:<periodId>` holds what kie.ai really charged. If one generation costs more than its credits cover, that model switches itself off (Settings turns it on again).

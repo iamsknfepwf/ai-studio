@@ -1,12 +1,35 @@
 // ─────────────────────────────────────────────────────────────
-//  kie.ai client — Muse Video 2.0 (docs: ../kie-ai/KIE_MUSE_VIDEO_2.md)
+//  kie.ai client — Muse Video 2.0 ("Studio Video"), HappyWan, Seedream 5.5
 //  KIE_API_KEY=mock → simulated kie.ai (local tests, no credits spent)
 // ─────────────────────────────────────────────────────────────
 const crypto = require("crypto");
 const { withRetry, isNetwork, notSent } = require("./retry");
 const API = "https://api.kie.ai";
 const UPLOAD_BASES = ["https://kieai.redpandaai.co", "https://api.kie.ai"]; // docs disagree; try both
-const MODEL = "muse/video-2-0";
+
+// Turns our settings into what each kie.ai model expects.
+function buildTask({ model = "studio", quality, prompt, ratio, duration, images = [], videos = [], audios = [], previousVideo = null }) {
+  if (model === "happywan") {
+    // HappyWan names references "Image1", not "@Image1"
+    const input = { prompt: prompt.replace(/@(Image|Video|Audio)(\d+)/g, "$1$2"), resolution: quality.toUpperCase(), aspect_ratio: ratio === "auto" ? "adaptive" : ratio, duration, audio: true, output_format: "mp4", nsfw_checker: false };
+    if (images.length) input.reference_image_urls = images;
+    if (videos.length) input.reference_video_urls = videos;
+    if (audios.length) input.reference_audio_urls = audios;
+    if (images.length || videos.length || audios.length) input.reference_task_type = "reference"; // never "edit": its length (and price) can't be set
+    return { model: "happywan/video", input };
+  }
+  if (model === "seedream") {
+    const input = { prompt: prompt.replace(/@Image(\d+)/g, "image $1"), aspect_ratio: ratio, size: quality, output_format: "png", background: "auto", nsfw_checker: false };
+    if (images.length) input.image_urls = images;
+    return { model: images.length ? "seedream/5-5-image-to-image" : "seedream/5-5-text-to-image", input };
+  }
+  const input = { prompt, ratio, duration, resolution: "720p", nsfw_checker: false };
+  if (images.length) input.reference_images = images;
+  if (videos.length) input.reference_videos = videos;
+  if (audios.length) input.reference_audios = audios;
+  if (previousVideo) input.previous_video = previousVideo;
+  return { model: "muse/video-2-0", input };
+}
 
 const key = () => (process.env.KIE_API_KEY || "").trim();
 const isMock = () => key() === "mock";
@@ -43,7 +66,7 @@ async function call(method, path, body, base = API) {
 const mockTasks = new Map();
 const mockSeen = new Map();
 const mock = {
-  createTask(input) {
+  createTask({ model, input }, expectedCost) {
     const id = "task_mock_" + Date.now() + "_" + crypto.randomBytes(3).toString("hex");
     const secs = input.duration > 0 ? input.duration : 12;
     // Test prompts: [fail-once] [fail-always] [policy]; otherwise 8% random failures.
@@ -52,39 +75,35 @@ const mock = {
     const marked = /\[(fail-once|fail-always|policy|ok)\]/.exec(p)?.[1];
     const fail = marked ? (marked === "fail-once" ? seen === 1 : marked !== "ok") : Math.random() < 0.08;
     const total = Number(process.env.MOCK_MS) || 25000 + Math.random() * 15000;
-    mockTasks.set(id, { at: Date.now(), input, secs, fail, total, failMsg: marked === "policy" ? "Prompt rejected by safety policy" : "generate task timeout." });
+    // [overcharge] = kie.ai charges more than expected
+    const cost = /\[overcharge\]/.test(p) ? 9999 : expectedCost ?? secs * 6;
+    mockTasks.set(id, { at: Date.now(), model, input, cost, fail, total, failMsg: marked === "policy" ? "Prompt rejected by safety policy" : "generate task timeout." });
     return id;
   },
   recordInfo(id) {
     const t = mockTasks.get(id);
     if (!t) throw new KieError("recordInfo is null", 422);
     const el = Date.now() - t.at;
-    const base = { taskId: id, model: MODEL, param: JSON.stringify({ model: MODEL, input: JSON.stringify(t.input) }), createTime: t.at };
+    const base = { taskId: id, model: t.model, param: JSON.stringify({ model: t.model, input: JSON.stringify(t.input) }), createTime: t.at };
     if (el < t.total * 0.1) return { ...base, state: "waiting" };
     if (el < t.total * 0.2) return { ...base, state: "queuing" };
     if (el < t.total) return { ...base, state: "generating" };
     if (t.fail) return { ...base, state: "fail", failCode: "500", failMsg: t.failMsg, costTime: Math.round(t.total / 1000), completeTime: t.at + t.total, creditsConsumed: 0 };
     return {
       ...base, state: "success", costTime: Math.round(t.total / 1000), completeTime: t.at + t.total,
-      creditsConsumed: t.secs * 6,
-      resultJson: JSON.stringify({ resultUrls: ["https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"] }),
+      creditsConsumed: t.cost,
+      resultJson: JSON.stringify({ resultUrls: [t.model.startsWith("seedream") ? "https://interactive-examples.mdn.mozilla.net/media/cc0-images/grapefruit-slice-332-332.jpg" : "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"] }),
     };
   },
 };
 
 module.exports = {
-  MODEL, configured, isMock, KieError,
+  configured, isMock, KieError, buildTask,
 
-  // Start a Muse Video 2.0 task → taskId
-  async createTask({ prompt, ratio, duration, images = [], videos = [], audios = [], previousVideo = null, callBackUrl = null }) {
-    const input = { prompt, ratio, duration, resolution: "720p", nsfw_checker: false };
-    if (images.length) input.reference_images = images;
-    if (videos.length) input.reference_videos = videos;
-    if (audios.length) input.reference_audios = audios;
-    if (previousVideo) input.previous_video = previousVideo;
-    if (isMock()) return mock.createTask(input);
-    const body = { model: MODEL, input };
-    if (callBackUrl) body.callBackUrl = callBackUrl;
+  // Start a task → taskId. expectedCost is only used by the simulation.
+  async createTask(job, expectedCost) {
+    const body = buildTask(job);
+    if (isMock()) return mock.createTask(body, expectedCost);
     // This call spends credits, so it is repeated ONLY when kie.ai certainly didn't start
     // anything: it refused (429/455) or the request never left this server. After a timeout
     // or dropped connection the task may exist, so a repeat could charge twice.

@@ -43,6 +43,7 @@ function memCmd([c, k, ...a]) {
     case "GET": return mem.kv.get(k) ?? null;
     case "SET": if (a.includes("NX") && mem.kv.has(k)) return null; mem.kv.set(k, a[0]); return "OK";
     case "DEL": return [k, ...a].reduce((n, key) => n + (["kv", "hash", "zset", "set", "list"].some((t) => mem[t].delete(key)) ? 1 : 0), 0);
+    case "HVALS": return [...(mem.hash.get(k) || new Map()).values()];
     case "MGET": return [k, ...a].map((key) => mem.kv.get(key) ?? null);
     case "HSET": { const h = memMap(mem.hash, k); for (let i = 0; i < a.length; i += 2) h.set(a[i], a[i + 1]); return a.length / 2; }
     case "HGET": return mem.hash.get(k)?.get(a[0]) ?? null;
@@ -125,6 +126,39 @@ module.exports = {
   async recentVideos(limit = 500) { return this.videosByIds(await cmd("ZREVRANGE", P + "videos", 0, limit - 1) || []); },
   async userVideos(uid, limit = 200) { return this.videosByIds(await cmd("ZREVRANGE", P + "uvideos:" + uid, 0, limit - 1) || []); },
   async activeIds() { return (await cmd("SMEMBERS", P + "active")) || []; },
+
+  async deleteVideo(v) {
+    return pipe([["DEL", P + "video:" + v.id], ["ZREM", P + "videos", v.id], ["ZREM", P + "uvideos:" + v.userId, v.id], ["SREM", P + "active", v.id]]);
+  },
+
+  // ── Customer credits ──
+  // A customer's current credit week: hash muse:periods  userId → JSON {id, credits, startsAt, endsAt…}
+  // What was used in it: hash muse:ledger:<periodId>  generation id → credits.
+  // Credits left = granted − sum of the ledger. Every write sets or removes one named row, so
+  // repeating it changes nothing: a generation can't be charged twice or refunded twice.
+  async getPeriod(uid) { return parse(await cmd("HGET", P + "periods", uid)); },
+  async savePeriod(uid, p) { return cmd("HSET", P + "periods", uid, JSON.stringify(p)); },
+  async endPeriod(uid) { return cmd("HDEL", P + "periods", uid); },
+  async allPeriods() {
+    const flat = await cmd("HGETALL", P + "periods") || [], out = {};
+    for (let i = 0; i < flat.length; i += 2) { const p = parse(flat[i + 1]); if (p) out[flat[i]] = p; }
+    return out;
+  },
+  async holdCredits(periodId, ref, credits) { return cmd("HSET", P + "ledger:" + periodId, ref, credits); },
+  async releaseCredits(periodId, ref) { return cmd("HDEL", P + "ledger:" + periodId, ref); },
+  async recordCost(periodId, ref, kieCredits) { return cmd("HSET", P + "cost:" + periodId, ref, kieCredits); },
+  // [{used, cost}] for several periods in one request
+  async usage(periodIds) {
+    const r = await pipe(periodIds.flatMap((id) => [["HVALS", P + "ledger:" + id], ["HVALS", P + "cost:" + id]]));
+    const sum = (a) => (a || []).reduce((s, x) => s + (Number(x) || 0), 0);
+    return periodIds.map((_, i) => ({ used: sum(r[i * 2]), cost: Math.round(sum(r[i * 2 + 1]) * 100) / 100 }));
+  },
+  // Files a customer uploaded (kie.ai deletes them after 24 h)
+  async saveUpload(url, info) { return cmd("SET", P + "upload:" + crypto.createHash("sha256").update(url).digest("hex"), JSON.stringify(info), "EX", 86400); },
+  async getUploads(urls) {
+    if (!urls.length) return [];
+    return (await cmd("MGET", ...urls.map((u) => P + "upload:" + crypto.createHash("sha256").update(u).digest("hex")))).map(parse);
+  },
 
   // audit log (newest first, max 2000) and top-ups
   async addAudit(entry) { return pipe([["LPUSH", P + "audit", JSON.stringify(entry)], ["LTRIM", P + "audit", 0, 1999]]); },
