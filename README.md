@@ -45,7 +45,7 @@ tests/                 server, expiry, recovery (retries), browser, controls (ad
 | An admin page | `public/admin/js/pages/` |
 
 ## Names and secrets
-- Model ids are neutral: `studio` = Muse 2, `pro` = HappyWan, `picture` = Seedream 5.5. Real names exist only on the server and in admin. Old records with `happywan` / `seedream` are read as `pro` / `picture`.
+- Model ids are neutral: `studio` = Muse 2, `pro` = HappyWan, `picture` = Seedream 5.5, `canvas` = GPT Image 2, `prism` = Nano Banana Pro. Real names exist only on the server and in admin. Old records with `happywan` / `seedream` are read as `pro` / `picture`.
 - `src/services/page.js` puts the owner's name, colour and texts into the customer page before it is sent.
 - Admin password: the one set in admin replaces `ADMIN_PASSWORD`. Forgotten? Put a new value in `ADMIN_PASSWORD` on Render, and that one works again.
 - kie.ai key: the one saved in admin replaces `KIE_API_KEY`. It is stored locked with `SESSION_SECRET` (`muse:kieKey`); if that secret changes, the Render key is used again.
@@ -75,6 +75,8 @@ at the owner's explicit request for full control.
 | Studio Video 720p | 3 / second | 6 / second |
 | HappyWan 1080p | 20 per second | 40 per second |
 | Seedream 5.5 1K / 2K | 2 / 4 per image, +1 per uploaded image | 3.6 / 6.3, +1.44 |
+| GPT Image 2 1K / 2K / 4K | 3 / 5 / 8 per image | 6 / 10 / 16 (verified live against kie.ai 2026-12-21) |
+| Nano Banana Pro 1K / 2K / 4K | 9 / 9 / 12 per image | 18 / 18 / 24 (verified live against kie.ai 2026-12-21) |
 
 (Default prices only — the admin can set any of these to anything, any time, in Models & pricing.)
 

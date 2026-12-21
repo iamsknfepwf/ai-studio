@@ -50,6 +50,28 @@
       types: { image: IMAGE, video: [], audio: [] },
       perImage: 1, hasImagePrice: true, billInputVideo: false, canContinue: false,
     },
+    canvas: {
+      id: "canvas", name: "Image Pro", kind: "image", about: "",
+      qualities: [{ id: "1K", rate: 3 }, { id: "2K", rate: 5 }, { id: "4K", rate: 8 }],   // credits per image
+      defaultQuality: "1K",
+      promptMin: 1, promptMax: 20000,
+      ratios: ratios("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "auto"), defaultRatio: "auto",
+      duration: null,
+      limits: { images: 16, videos: 0, audios: 0, imageBytes: 30_000_000, videoBytes: 0, audioBytes: 0, audioTotalBytes: 0 },
+      types: { image: IMAGE, video: [], audio: [] },
+      perImage: 0, billInputVideo: false, canContinue: false,
+    },
+    prism: {
+      id: "prism", name: "Visual AI", kind: "image", about: "",
+      qualities: [{ id: "1K", rate: 9 }, { id: "2K", rate: 9 }, { id: "4K", rate: 12 }],   // credits per image
+      defaultQuality: "1K",
+      promptMin: 1, promptMax: 20000,
+      ratios: ratios("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "auto"), defaultRatio: "1:1",
+      duration: null,
+      limits: { images: 8, videos: 0, audios: 0, imageBytes: 30_000_000, videoBytes: 0, audioBytes: 0, audioTotalBytes: 0 },
+      types: { image: IMAGE, video: [], audio: [] },
+      perImage: 0, billInputVideo: false, canContinue: false,
+    },
   };
 
   const typicalSeconds = (model, duration) => MODELS[model]?.kind === "image" ? 40 : Math.max(60, Math.round((duration > 0 ? duration : 10) * 5));

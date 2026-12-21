@@ -32,7 +32,7 @@ const mock = {
     return {
       ...base, state: "success", costTime: Math.round(t.total / 1000), completeTime: t.at + t.total,
       creditsConsumed: t.cost,
-      resultJson: JSON.stringify({ resultUrls: [t.model.startsWith("seedream") ? "https://interactive-examples.mdn.mozilla.net/media/cc0-images/grapefruit-slice-332-332.jpg" : "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"] }),
+      resultJson: JSON.stringify({ resultUrls: [/^(seedream|gpt-image|nano-banana)/.test(t.model) ? "https://interactive-examples.mdn.mozilla.net/media/cc0-images/grapefruit-slice-332-332.jpg" : "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"] }),
     };
   },
 };

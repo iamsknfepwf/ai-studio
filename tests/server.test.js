@@ -34,7 +34,7 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   ok("bad amounts refused", (await week(c1, { credits: 0 })).s === 400 && (await week(c1, { credits: 1.5 })).s === 400 && (await week(c1, { usd: -1 })).s === 400);
   const w1 = await week(c1);
   let m = await me("cred");
-  ok("week: 12,000 credits, 7 days, 3 models", m.creditsLeft === 12000 && Math.abs(m.creditsEndAt - Date.now() - 7 * 864e5) < 5000 && m.models.length === 3, m);
+  ok("week: 12,000 credits, 7 days, 5 models", m.creditsLeft === 12000 && Math.abs(m.creditsEndAt - Date.now() - 7 * 864e5) < 5000 && m.models.length === 5, m);
   ok("double click on Start: one week, one sale", (await week(c1)).s === 409 && (await snap()).sales.filter((x) => x.userId === c1).length === 1);
   { const x = w1.d.sales.find((q) => q.userId === c1); ok("sale recorded at $300", x.usd === 300 && x.credits === 12000); }
   m = await me("gift"); ok("new user can start with credits (50 for 3 days)", m.creditsLeft === 50 && Math.abs(m.creditsEndAt - Date.now() - 3 * 864e5) < 9000, m);
@@ -48,25 +48,29 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
     ["HappyWan 1080p 45s = 900", { model: "pro", quality: "1080p", duration: 45 }, 900, 1800],
     ["Seedream 1K = 2", { model: "picture", quality: "1K" }, 2, 3.6],
     ["Seedream 2K = 4", { model: "picture", quality: "2K" }, 4, 6.3],
+    ["GPT Image 2 1K = 3", { model: "canvas", quality: "1K" }, 3, 6],
+    ["GPT Image 2 4K = 8", { model: "canvas", quality: "4K" }, 8, 16],
+    ["Nano Banana Pro 1K = 9", { model: "prism", quality: "1K" }, 9, 18],
+    ["Nano Banana Pro 4K = 12", { model: "prism", quality: "4K" }, 12, 24],
   ];
   const started = await Promise.all(jobs.map(([, b, credits]) => gen("cred", { ...b, credits })));
-  ok("all five start", started.every((r) => r.s === 200), started.map((r) => r.d.error));
-  m = await me("cred"); ok("credits are reserved at once (1,096)", m.creditsLeft === 12000 - 1096, m.creditsLeft);
+  ok("all nine start", started.every((r) => r.s === 200), started.map((r) => r.d.error));
+  m = await me("cred"); ok("credits are reserved at once (1,128)", m.creditsLeft === 12000 - 1128, m.creditsLeft);
   const ends = await Promise.all(started.map((r) => done(r.d.id)));
   jobs.forEach(([n, , credits, api], i) => ok(n, ends[i].status === "completed" && ends[i].credits === credits && Math.abs(ends[i].kie.creditsConsumed - api) < 0.01, ends[i]));
   let s = await snap(), u = s.users.find((x) => x.id === c1);
-  ok("success keeps the charge; real cost tracked", u.credits.left === 10904 && Math.abs(u.credits.cost - 2189.9) < 0.01, u.credits);
-  ok("all 5 counted as made, even when finishing together", u.videosMade === 5, u.videosMade);
+  ok("success keeps the charge; real cost tracked", u.credits.left === 10872 && Math.abs(u.credits.cost - 2253.9) < 0.01, u.credits);
+  ok("all 9 counted as made, even when finishing together", u.videosMade === 9, u.videosMade);
   ok("customer sees no provider task id or cost", !/task|kie|expectedCost|periodId/i.test(Object.keys(started[0].d).join()), Object.keys(started[0].d));
 
   // failures
   const f = await gen("cred", { prompt: "x [fail-always]", model: "pro", quality: "1080p", duration: 10 });
-  ok("reserved while failing", (await me("cred")).creditsLeft === 10904 - 200);
-  const fv = await done(f.d.id); ok("failed 3 times, then refunded once", fv.status === "failed" && fv.attempts.length === 3 && (await me("cred")).creditsLeft === 10904);
+  ok("reserved while failing", (await me("cred")).creditsLeft === 10872 - 200);
+  const fv = await done(f.d.id); ok("failed 3 times, then refunded once", fv.status === "failed" && fv.attempts.length === 3 && (await me("cred")).creditsLeft === 10872);
   const r1 = await gen("cred", { prompt: "y [fail-once]", model: "studio", duration: 10 }); await done(r1.d.id);
-  ok("failed once, retried, charged once", (await me("cred")).creditsLeft === 10904 - 30);
+  ok("failed once, retried, charged once", (await me("cred")).creditsLeft === 10872 - 30);
   const k = { prompt: "same click [ok]", model: "studio", duration: 10, requestKey: "kk" }, [a1, a2] = await Promise.all([gen("cred", k), gen("cred", k)]); const a3 = await gen("cred", k);
-  ok("same click three times: one video, one charge", a3.s === 200 && [a1, a2].some((x) => x.s === 200) && (await me("cred")).creditsLeft === 10904 - 60, [a1.s, a2.s, a3.s]);
+  ok("same click three times: one video, one charge", a3.s === 200 && [a1, a2].some((x) => x.s === 200) && (await me("cred")).creditsLeft === 10872 - 60, [a1.s, a2.s, a3.s]);
   await done(a3.d.id);
 
   // rules

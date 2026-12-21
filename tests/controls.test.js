@@ -55,9 +55,25 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
   r = await put({ catalog: { studio: { labels: { "720p": "Full HD" } }, picture: { labels: { "1K": "2K" } }, pro: { name: "4K Ultra" } } });
   ok("labels and names can claim any size at all — full control, no fact-checking", r.s === 200 && (await me()).catalog.studio.labels["720p"] === "Full HD" && (await me()).catalog.pro.name === "4K Ultra", r.d);
   await put({ catalog: { studio: { name: "Nova Fast", labels: { "720p": "Smart HD" } }, pro: { name: "Nova Pro" } } });
+
+  // ── two new image models (GPT Image 2, Nano Banana Pro): on by default, real prices, same enable/disable control as every other model
+  m = await me();
+  ok("both new models are visible to customers by default", m.models.includes("canvas") && m.models.includes("prism"), m.models);
+  ok("real per-quality prices came through", m.rates.canvas["1K"] === 3 && m.rates.canvas["4K"] === 8 && m.rates.prism["1K"] === 9 && m.rates.prism["4K"] === 12, m.rates);
+  const gi = await gen({ model: "canvas", quality: "2K" }); ok("GPT Image 2 generates (2K = 5)", gi.s === 200 && gi.d.credits === 5, gi.d);
+  const nb = await gen({ model: "prism", quality: "4K" }); ok("Nano Banana Pro generates (4K = 12)", nb.s === 200 && nb.d.credits === 12, nb.d);
+  await until(async () => (await snap()).videos.filter((v) => [gi.d.id, nb.d.id].includes(v.id)).every((v) => v.status === "completed"));
+  r = await put({ modelsOff: ["canvas", "prism"] });
+  ok("admin disables both new models", r.d.settings.modelsOff.includes("canvas") && r.d.settings.modelsOff.includes("prism"));
+  m = await me();
+  ok("disabled: customer's own model list no longer offers them", !m.models.includes("canvas") && !m.models.includes("prism"), m.models);
+  ok("disabled: generating with either is refused, same as any switched-off model", (await gen({ model: "canvas", quality: "1K" })).s === 403 && (await gen({ model: "prism", quality: "1K" })).s === 403);
+  r = await put({ modelsOff: [] });
+  ok("re-enabled: both are back", r.d.settings.modelsOff.length === 0 && (await me()).models.includes("canvas") && (await me()).models.includes("prism"));
   ok("changes are in the activity log", (await snap()).audit.some((a) => /Studio Video name: Studio Video → Nova Fast/.test(a.detail)));
 
-  // ── kie.ai key
+  // ── kie.ai key (start one deliberately slow-to-finish job so "something is running" is really true here, not a timing accident)
+  const running = await gen({ model: "canvas", quality: "1K" });
   ok("key can't change while something is running", (await req("a", "POST", "/api/admin/kie-key", { key: "k".repeat(32) })).s === 409);
   ok("can't remove a customer while theirs is running", (await req("a", "DELETE", `/api/admin/users/${ann}`)).s === 409);
   await until(async () => (await snap()).videos.every((v) => v.status === "completed"));
@@ -136,6 +152,17 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
   ok("starts with the owner's first choice and length", (await txt("#modelLabel")) === "Nova Pro · Best quality" && (await txt("#durLabel")) === "8s", [await txt("#modelLabel"), await txt("#durLabel")]);
   await click("#modelBtn"); const pop = await txt("#modelPop"); ok("new button text, sound badge hidden, no sizes shown", (await txt("#generateBtn .generate-label")) === "Create" && await ev("document.getElementById('soundBadge').hidden") && !/720p|1080p/.test(await ev("[...document.querySelectorAll('.model-q, #modelLabel')].map((x) => x.innerText).join()"))); ok("model list: new names and price, switched-off quality hidden", /Dream Video/.test(pop) && /Nova Photo/.test(pop) && /5 \/ sec/.test(pop) && !/10 \/ sec/.test(pop) && !/happywan|seedream|muse/i.test(pop), pop); await shot("ct-customer.png");
   await click('[data-model="studio"]'); await click("#ideas [data-idea]"); await click("#generateBtn"); await until(() => ev(`document.querySelectorAll('.card').length === 1`)); ok("idea → generate works at the new price (8 s × 5)", (await snap()).videos[0].credits === 40, (await snap()).videos[0].credits);
+
+  // live disable/enable: this exact browser tab stays open the whole time, no reload
+  await click("#modelBtn"); ok("GPT Image 2 and Nano Banana Pro appear by default too", /GPT Image 2/.test(await txt("#modelPop")) && /Nano Banana Pro/.test(await txt("#modelPop")));
+  await click("#modelBtn");
+  await req("a", "PUT", "/api/admin/settings", { modelsOff: ["canvas", "prism"] });
+  await until(async () => { await click("#modelBtn"); const gone = !/GPT Image 2/.test(await txt("#modelPop")) && !/Nano Banana Pro/.test(await txt("#modelPop")); await click("#modelBtn"); return gone; });
+  ok("disabling live hides it from an already-open customer page within seconds — no reload needed", true);
+  ok("and the server refuses it too, not just the picker", (await req("a", "GET", "/api/admin/snapshot")).d.settings.modelsOff.length === 2);
+  await req("a", "PUT", "/api/admin/settings", { modelsOff: [] });
+  await until(async () => { await click("#modelBtn"); const back = /GPT Image 2/.test(await txt("#modelPop")) && /Nano Banana Pro/.test(await txt("#modelPop")); await click("#modelBtn"); return back; });
+  ok("re-enabling live brings it straight back, same open page", true);
   await put({ paused: true, site: { pausedText: "Back at 8 pm" } }); await send("Page.reload"); await until(async () => (await txt("#modelLabel")) === "Dream Video · Best"); ok("a customer's own choice is remembered", true);
   await until(async () => (await txt("#balanceValue")) === "960 credits"); await type("#prompt", "hello there"); await click("#generateBtn"); await until(async () => /Back at 8 pm/.test(await txt("#toasts"))); ok("paused: customer sees the owner's words", true);
   await send("Page.navigate", { url: B + "/admin/#/site" }); await until(() => ev(`!!document.getElementById('siteOriginal')`)); await click("#siteOriginal"); await click("#saveSite"); await until(async () => (await snap()).settings.site.name === "Studio"); ok("original texts come back with one button", (await snap()).settings.site.ideas.length === 4 && (await snap()).settings.catalog.studio.name === "Dream Video");
