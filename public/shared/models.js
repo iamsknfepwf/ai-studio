@@ -40,7 +40,7 @@
     },
     picture: {
       id: "picture", name: "Image", kind: "image", about: "",
-      qualities: [{ id: "1K", rate: 2 }, { id: "2K", rate: 4 }],   // credits per image
+      qualities: [{ id: "1K", rate: 2 }],   // credits per image
       defaultQuality: "1K",
       promptMin: 5, promptMax: 5000,
       // "auto" only works when editing an uploaded image
@@ -52,7 +52,7 @@
     },
     canvas: {
       id: "canvas", name: "Image Pro", kind: "image", about: "",
-      qualities: [{ id: "1K", rate: 3 }, { id: "2K", rate: 5 }, { id: "4K", rate: 8 }],   // credits per image
+      qualities: [{ id: "1K", rate: 3 }, { id: "2K", rate: 5 }],   // credits per image
       defaultQuality: "1K",
       promptMin: 1, promptMax: 20000,
       ratios: ratios("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "auto"), defaultRatio: "auto",
@@ -63,7 +63,7 @@
     },
     prism: {
       id: "prism", name: "Visual AI", kind: "image", about: "",
-      qualities: [{ id: "1K", rate: 9 }, { id: "2K", rate: 9 }, { id: "4K", rate: 12 }],   // credits per image
+      qualities: [{ id: "1K", rate: 9 }, { id: "2K", rate: 9 }],   // credits per image
       defaultQuality: "1K",
       promptMin: 1, promptMax: 20000,
       ratios: ratios("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "auto"), defaultRatio: "1:1",

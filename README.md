@@ -74,9 +74,9 @@ at the owner's explicit request for full control.
 |---|---|---|
 | Studio Video 720p | 3 / second | 6 / second |
 | HappyWan 1080p | 20 per second | 40 per second |
-| Seedream 5.5 1K / 2K | 2 / 4 per image, +1 per uploaded image | 3.6 / 6.3, +1.44 |
-| GPT Image 2 1K / 2K / 4K | 3 / 5 / 8 per image | 6 / 10 / 16 (verified live against kie.ai 2026-12-21) |
-| Nano Banana Pro 1K / 2K / 4K | 9 / 9 / 12 per image | 18 / 18 / 24 (verified live against kie.ai 2026-12-21) |
+| Seedream 5.5 1K | 2 per image, +1 per uploaded image | 3.6, +1.44 |
+| GPT Image 2 1K / 2K | 3 / 5 per image | 6 / 10 (verified live against kie.ai 2026-12-21) |
+| Nano Banana Pro 1K / 2K | 9 / 9 per image | 18 / 18 (verified live against kie.ai 2026-12-21) |
 
 (Default prices only — the admin can set any of these to anything, any time, in Models & pricing.)
 

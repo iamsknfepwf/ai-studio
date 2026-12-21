@@ -19,8 +19,8 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   ok("garbage and fragmented files: length unknown", videoSeconds(Buffer.from("hello world, not a video")) === null && videoSeconds(Buffer.concat([mp4(3), box("moof", Buffer.alloc(8))])) === null);
   const hw = buildTask({ model: "pro", quality: "1080p", prompt: "@Image1 waves at @Video2", ratio: "auto", duration: 10, images: ["https://x/i"], videos: ["https://x/v"] });
   ok("HappyWan request matches its docs", hw.model === "happywan/video" && hw.input.resolution === "1080P" && hw.input.aspect_ratio === "adaptive" && hw.input.prompt === "Image1 waves at Video2" && hw.input.duration === 10 && hw.input.reference_task_type === "reference", hw);
-  const sd = buildTask({ model: "picture", quality: "2K", prompt: "a cat", ratio: "1:1" }), se = buildTask({ model: "picture", quality: "1K", prompt: "edit", ratio: "auto", images: ["https://x/i"] });
-  ok("Seedream picks create or edit", sd.model.endsWith("text-to-image") && sd.input.size === "2K" && !sd.input.image_urls && se.model.endsWith("image-to-image") && se.input.image_urls.length === 1);
+  const sd = buildTask({ model: "picture", quality: "1K", prompt: "a cat", ratio: "1:1" }), se = buildTask({ model: "picture", quality: "1K", prompt: "edit", ratio: "auto", images: ["https://x/i"] });
+  ok("Seedream picks create or edit", sd.model.endsWith("text-to-image") && sd.input.size === "1K" && !sd.input.image_urls && se.model.endsWith("image-to-image") && se.input.image_urls.length === 1);
   const mu = buildTask({ prompt: "p", ratio: "16:9", duration: 5, images: [], previousVideo: null });
   assert.deepStrictEqual(mu, { model: "muse/video-2-0", input: { prompt: "p", ratio: "16:9", duration: 5, resolution: "720p", nsfw_checker: false } }); ok("Studio Video request is the same as before", true);
 
@@ -47,30 +47,29 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
     ["HappyWan 1080p 5s = 100", { model: "pro", quality: "1080p", duration: 5 }, 100, 200],
     ["HappyWan 1080p 45s = 900", { model: "pro", quality: "1080p", duration: 45 }, 900, 1800],
     ["Seedream 1K = 2", { model: "picture", quality: "1K" }, 2, 3.6],
-    ["Seedream 2K = 4", { model: "picture", quality: "2K" }, 4, 6.3],
     ["GPT Image 2 1K = 3", { model: "canvas", quality: "1K" }, 3, 6],
-    ["GPT Image 2 4K = 8", { model: "canvas", quality: "4K" }, 8, 16],
+    ["GPT Image 2 2K = 5", { model: "canvas", quality: "2K" }, 5, 10],
     ["Nano Banana Pro 1K = 9", { model: "prism", quality: "1K" }, 9, 18],
-    ["Nano Banana Pro 4K = 12", { model: "prism", quality: "4K" }, 12, 24],
+    ["Nano Banana Pro 2K = 9", { model: "prism", quality: "2K" }, 9, 18],
   ];
   const started = await Promise.all(jobs.map(([, b, credits]) => gen("cred", { ...b, credits })));
-  ok("all nine start", started.every((r) => r.s === 200), started.map((r) => r.d.error));
-  m = await me("cred"); ok("credits are reserved at once (1,128)", m.creditsLeft === 12000 - 1128, m.creditsLeft);
+  ok("all eight start", started.every((r) => r.s === 200), started.map((r) => r.d.error));
+  m = await me("cred"); ok("credits are reserved at once (1,118)", m.creditsLeft === 12000 - 1118, m.creditsLeft);
   const ends = await Promise.all(started.map((r) => done(r.d.id)));
   jobs.forEach(([n, , credits, api], i) => ok(n, ends[i].status === "completed" && ends[i].credits === credits && Math.abs(ends[i].kie.creditsConsumed - api) < 0.01, ends[i]));
   let s = await snap(), u = s.users.find((x) => x.id === c1);
-  ok("success keeps the charge; real cost tracked", u.credits.left === 10872 && Math.abs(u.credits.cost - 2253.9) < 0.01, u.credits);
-  ok("all 9 counted as made, even when finishing together", u.videosMade === 9, u.videosMade);
+  ok("success keeps the charge; real cost tracked", u.credits.left === 10882 && Math.abs(u.credits.cost - 2235.6) < 0.01, u.credits);
+  ok("all 8 counted as made, even when finishing together", u.videosMade === 8, u.videosMade);
   ok("customer sees no provider task id or cost", !/task|kie|expectedCost|periodId/i.test(Object.keys(started[0].d).join()), Object.keys(started[0].d));
 
   // failures
   const f = await gen("cred", { prompt: "x [fail-always]", model: "pro", quality: "1080p", duration: 10 });
-  ok("reserved while failing", (await me("cred")).creditsLeft === 10872 - 200);
-  const fv = await done(f.d.id); ok("failed 3 times, then refunded once", fv.status === "failed" && fv.attempts.length === 3 && (await me("cred")).creditsLeft === 10872);
+  ok("reserved while failing", (await me("cred")).creditsLeft === 10882 - 200);
+  const fv = await done(f.d.id); ok("failed 3 times, then refunded once", fv.status === "failed" && fv.attempts.length === 3 && (await me("cred")).creditsLeft === 10882);
   const r1 = await gen("cred", { prompt: "y [fail-once]", model: "studio", duration: 10 }); await done(r1.d.id);
-  ok("failed once, retried, charged once", (await me("cred")).creditsLeft === 10872 - 30);
+  ok("failed once, retried, charged once", (await me("cred")).creditsLeft === 10882 - 30);
   const k = { prompt: "same click [ok]", model: "studio", duration: 10, requestKey: "kk" }, [a1, a2] = await Promise.all([gen("cred", k), gen("cred", k)]); const a3 = await gen("cred", k);
-  ok("same click three times: one video, one charge", a3.s === 200 && [a1, a2].some((x) => x.s === 200) && (await me("cred")).creditsLeft === 10872 - 60, [a1.s, a2.s, a3.s]);
+  ok("same click three times: one video, one charge", a3.s === 200 && [a1, a2].some((x) => x.s === 200) && (await me("cred")).creditsLeft === 10882 - 60, [a1.s, a2.s, a3.s]);
   await done(a3.d.id);
 
   // rules

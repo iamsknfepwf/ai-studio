@@ -32,8 +32,8 @@ const DEFAULT_CATALOG = {
   studio: { name: "Studio Video", about: "Best value, with sound", maxSeconds: 30, defaultSeconds: 10, off: [], labels: {} },
   pro: { name: "HappyWan", about: "Up to real 1080p, with sound", maxSeconds: 45, defaultSeconds: 10, off: [], labels: {} },
   picture: { name: "Seedream 5.5", about: "Images and image editing", off: [], labels: {} },
-  canvas: { name: "GPT Image 2", about: "Images and image editing, up to 4K", off: [], labels: {} },
-  prism: { name: "Nano Banana Pro", about: "Images with reference photos, up to 4K", off: [], labels: {} },
+  canvas: { name: "GPT Image 2", about: "Images and image editing", off: [], labels: {} },
+  prism: { name: "Nano Banana Pro", about: "Images with reference photos", off: [], labels: {} },
 };
 // Only the admin sees these.
 const REAL_NAMES = { studio: "Muse 2", pro: "HappyWan", picture: "Seedream 5.5", canvas: "GPT Image 2", prism: "Nano Banana Pro" };

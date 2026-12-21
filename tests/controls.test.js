@@ -59,9 +59,10 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
   // ── two new image models (GPT Image 2, Nano Banana Pro): on by default, real prices, same enable/disable control as every other model
   m = await me();
   ok("both new models are visible to customers by default", m.models.includes("canvas") && m.models.includes("prism"), m.models);
-  ok("real per-quality prices came through", m.rates.canvas["1K"] === 3 && m.rates.canvas["4K"] === 8 && m.rates.prism["1K"] === 9 && m.rates.prism["4K"] === 12, m.rates);
+  ok("real per-quality prices came through", m.rates.canvas["1K"] === 3 && m.rates.canvas["2K"] === 5 && m.rates.prism["1K"] === 9 && m.rates.prism["2K"] === 9, m.rates);
+  ok("4K was removed from both — no longer a valid quality", (await gen({ model: "canvas", quality: "4K" })).s === 400 && (await gen({ model: "prism", quality: "4K" })).s === 400);
   const gi = await gen({ model: "canvas", quality: "2K" }); ok("GPT Image 2 generates (2K = 5)", gi.s === 200 && gi.d.credits === 5, gi.d);
-  const nb = await gen({ model: "prism", quality: "4K" }); ok("Nano Banana Pro generates (4K = 12)", nb.s === 200 && nb.d.credits === 12, nb.d);
+  const nb = await gen({ model: "prism", quality: "2K" }); ok("Nano Banana Pro generates (2K = 9)", nb.s === 200 && nb.d.credits === 9, nb.d);
   await until(async () => (await snap()).videos.filter((v) => [gi.d.id, nb.d.id].includes(v.id)).every((v) => v.status === "completed"));
   r = await put({ modelsOff: ["canvas", "prism"] });
   ok("admin disables both new models", r.d.settings.modelsOff.includes("canvas") && r.d.settings.modelsOff.includes("prism"));
