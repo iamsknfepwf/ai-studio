@@ -14,8 +14,9 @@ function updateEstimate() {
   if (!state.me) { els.estimate.innerHTML = ""; return; }
   const p = price(), left = creditsLeft(), q = M.qualities.find((x) => x.id === state.quality);
   const red = (t) => `<b style="color:var(--danger)">${t}</b>`;
-  els.estimate.innerHTML = creditsEnded() ? red("Credits ended") : !state.me.creditsEndAt ? red("No credits yet")
-    : `Costs ${p.credits > left ? red(fmtCredits(p.credits)) : `<b>${fmtCredits(p.credits)}</b>`}`;
+  const cost = `Costs ${p.credits > left ? red(fmtCredits(p.credits)) : `<b>${fmtCredits(p.credits)}</b>`}`;
+  const warn = creditsEnded() ? red("Credits ended") + " · " : !state.me.creditsEndAt ? red("No credits yet") + " · " : "";
+  els.estimate.innerHTML = warn + cost;
   els.estimate.title = (M.kind === "image"
     ? `${q.rate} per image${state.refs.image.length ? ` + ${state.refs.image.length * M.perImage} for uploaded images` : ""}`
     : `${p.seconds}s${p.inputSeconds ? ` + ${p.inputSeconds}s of reference video` : ""} × ${q.rate} credits`) + ` · you have ${fmtN(left)} · failed ones are free`;

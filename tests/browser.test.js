@@ -60,7 +60,7 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
   await size(390, 844, true); await click("#modelBtn"); await shot("cr-phone.png"); ok("phone: fits, price visible", await ev(`document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.getElementById('estimate')).display !== 'none' && (() => { const r = document.getElementById('modelPop').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()`)); await size(1440, 900);
 
   // someone without credits yet
-  await ev(`fetch('/api/logout', { method: 'POST' })`); await login("n@t.co"); await until(async () => (await txt("#estimate")) === "No credits yet"); ok("no credits yet: says so", (await txt("#balanceValue")) === "0 credits"); await shot("fc-none.png");
+  await ev(`fetch('/api/logout', { method: 'POST' })`); await login("n@t.co"); await until(async () => (await txt("#estimate")).includes("No credits yet")); ok("no credits yet: says so, and still shows what it would cost", (await txt("#balanceValue")) === "0 credits" && /No credits yet/.test(await txt("#estimate")) && /Costs/.test(await txt("#estimate")), await txt("#estimate")); await shot("fc-none.png");
 
   // admin again
   await req("a", "POST", `/api/admin/users/${id}/credits/adjust`, { amount: 11794 });
