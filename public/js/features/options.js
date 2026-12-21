@@ -11,7 +11,7 @@ function renderModels() {
   els.modelLabel.textContent = `${M.name} · ${M.qualities.find((q) => q.id === state.quality).label}`;
   els.modelPop.innerHTML = ids.map((id) => {
     const m = MODELS[id]; if (!m) return "";
-    return `<div class="model-opt ${m === M ? "is-on" : ""}">
+    return `<div class="model-opt ${m === M ? "is-on" : ""}" data-pick="${m.id}" role="button" tabindex="0">
       <div class="model-text"><b>${esc(m.name)}</b><small>${esc(m.about)}</small></div>
       <div class="model-q">${m.qualities.filter((q) => !q.off).map((q) => `<button type="button" data-model="${m.id}" data-q="${q.id}" class="${m === M && q.id === state.quality ? "is-on" : ""}" aria-pressed="${m === M && q.id === state.quality}"><span>${esc(q.label)}</span><small>${q.rate} / ${unit(m)}</small></button>`).join("")}</div>
     </div>`;
@@ -37,10 +37,15 @@ function setPlaceholder() {
     : M.kind === "image" ? site.promptImage
     : site.promptVideo;
 }
-els.modelPop.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-model]"); if (!b) return;
-  state.picked = true; setModel(b.dataset.model, b.dataset.q); closePops();
-});
+// A quality button picks that exact quality; anywhere else on the row picks the model
+// (keeping the current quality if it is the same model, otherwise its default one).
+function pickFrom(target) {
+  const b = target.closest("[data-model]"), row = target.closest("[data-pick]");
+  if (b) { state.picked = true; setModel(b.dataset.model, b.dataset.q); closePops(); return; }
+  if (row) { state.picked = true; setModel(row.dataset.pick, row.dataset.pick === M.id ? state.quality : null); closePops(); }
+}
+els.modelPop.addEventListener("click", (e) => pickFrom(e.target));
+els.modelPop.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-pick]")) { e.preventDefault(); pickFrom(e.target); } });
 function setRatio(r) {
   const list = M.ratios.filter((x) => x.value !== "auto" || !M.autoNeedsImage || state.refs.image.length);
   if (!list.some((x) => x.value === r)) r = M.defaultRatio;

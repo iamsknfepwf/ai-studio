@@ -1,6 +1,8 @@
 /* ───────── Model picker ───────── */
 .model-pop { width: 360px; max-width: calc(100vw - 32px); display: grid; gap: 6px; }
 .model-opt { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); }
+.model-opt { cursor: pointer; transition: border-color .15s, background .15s; }
+.model-opt:hover { border-color: var(--line-2); background: var(--surface-3); }
 .model-opt.is-on { border-color: color-mix(in srgb, var(--a-light) 45%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .model-text b { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
 .model-text small { display: block; font-size: 11.5px; color: var(--muted); }

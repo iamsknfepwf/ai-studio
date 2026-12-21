@@ -40,6 +40,7 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
   ok("price shown before generating: 10s = 30", (await txt("#estimate")) === "Costs 30 credits", await txt("#estimate"));
   ok("no Auto length", !/Auto length/.test(await ev("document.body.innerHTML")));
   await click("#modelBtn"); const pop = await txt("#modelPop"); ok("3 models with prices, no provider names, no 480p/3K", /Studio Video/.test(pop) && /HappyWan/.test(pop) && /Seedream 5\.5/.test(pop) && /10 \/ sec/.test(pop) && !/muse|kie|480|3K/i.test(pop), pop); await shot("cr-models.png");
+  await click(`[data-pick="picture"] .model-text`); ok("clicking anywhere on a model row picks it (not only the small quality button)", /^Seedream 5\.5/.test(await txt("#modelLabel")) && await ev("document.getElementById('modelPop').hidden"), await txt("#modelLabel"));
   ok("no Muse or kie.ai in the files customers load", !/muse|kie\.ai|redpanda|happywan|seedream/i.test(((await Promise.all(["/", ...fs.readdirSync(D + "public", { recursive: true }).map((x) => "/" + x.replace(/\\/g, "/")).filter((x) => /\.(js|css|html)$/.test(x) && !x.startsWith("/admin/"))].map(async (p) => (await fetch(B + p)).text()))).join("").replace(/window\.STUDIO_START = .*/g, ""))));
   await click(`[data-model="pro"][data-q="720p"]`); ok("HappyWan 720p 10s = 100", (await txt("#estimate")) === "Costs 100 credits", await txt("#estimate"));
   ok("length goes up to 45s", await ev(`document.getElementById('durRange').max === '45'`));
