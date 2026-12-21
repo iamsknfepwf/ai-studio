@@ -40,7 +40,7 @@
     },
     picture: {
       id: "picture", name: "Image", kind: "image", about: "",
-      qualities: [{ id: "1K", rate: 2 }],   // credits per image
+      qualities: [{ id: "1K", rate: 2 }, { id: "1.5K", rate: 2 }, { id: "2K", rate: 4 }],   // credits per image
       defaultQuality: "1K",
       promptMin: 5, promptMax: 5000,
       // "auto" only works when editing an uploaded image
