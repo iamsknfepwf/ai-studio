@@ -47,5 +47,27 @@ const req = async (w, m, p, b) => { const r = await fetch(B + p, { method: m, he
     shift = c.endsAt - realNow() - 300; ok("24 hours later minus 0.3 s: still 500", (await req("h", "GET", "/api/me")).d.creditsLeft === 500);
     shift = c.endsAt - realNow(); ok("exactly 24 hours later: 0, nothing can start", (await req("h", "GET", "/api/me")).d.creditsLeft === 0 && (await req("h", "POST", "/api/videos", { prompt: "x [ok]", model: "studio", duration: 4 })).s === 402);
   }
+  // Default: no time limit. The limit only starts when the admin starts it, counted from that moment.
+  {
+    const id3 = (await req("a", "POST", "/api/admin/users", { name: "N", email: "n@t.co", password: "secret1" })).d.users.find((u) => u.email === "n@t.co").id;
+    await req("n", "POST", "/api/login", { email: "n@t.co", password: "secret1" });
+    const r = await req("a", "POST", `/api/admin/users/${id3}/credits`, { credits: 700, usd: 0 }); // nothing about time sent = the default
+    const c = r.d.users.find((u) => u.id === id3).credits;
+    ok("given with no time sent: no time limit", r.s === 200 && c.endsAt === null && c.length === "no time limit" && !c.expired, c);
+    shift += 400 * 864e5; // more than a year later (sign in again: sessions themselves expire)
+    await req("a", "POST", "/api/admin/login", { password: "adm" }); await req("n", "POST", "/api/login", { email: "n@t.co", password: "secret1" });
+    const m = (await req("n", "GET", "/api/me")).d; ok("400 days later: still all 700, no time anywhere", m.creditsLeft === 700 && m.creditsState === "active" && !/endsAt|startsAt/.test(JSON.stringify(m)), m);
+    ok("and they can still generate", (await req("n", "POST", "/api/videos", { prompt: "still fine [ok]", model: "studio", duration: 4 })).s === 200);
+    const start = Date.now(), s1 = await req("a", "POST", `/api/admin/users/${id3}/credits/adjust`, { limit: { amount: 24, unit: "hours" } }), after = Date.now();
+    const c2 = s1.d.users.find((u) => u.id === id3).credits;
+    ok("admin starts 24 hours: counted from that moment", s1.s === 200 && c2.endsAt - start >= 864e5 && c2.endsAt - after <= 864e5 && c2.left === 688, { c2, start, after });
+    ok("the change is in the activity log", s1.d.audit.some((a) => a.action === "Time limit started" && /24 hours from now/.test(a.detail)), s1.d.audit[0]);
+    shift += c2.endsAt - Date.now() - 300; ok("24 hours after starting minus 0.3 s: still there", (await req("n", "GET", "/api/me")).d.creditsLeft === 688);
+    shift += 300; ok("exactly 24 hours after starting: 0", (await req("n", "GET", "/api/me")).d.creditsLeft === 0 && (await req("n", "GET", "/api/me")).d.creditsState === "ended");
+    const s2 = await req("a", "POST", `/api/admin/users/${id3}/credits/adjust`, { noLimit: true });
+    ok("admin removes the time limit: the 688 are back and stay", s2.s === 200 && s2.d.users.find((u) => u.id === id3).credits.endsAt === null && (await req("n", "GET", "/api/me")).d.creditsLeft === 688);
+    ok("End credits now still works with no time limit", (await req("a", "DELETE", `/api/admin/users/${id3}/credits`)).s === 200 && (await req("n", "GET", "/api/me")).d.creditsLeft === 0);
+    ok("a limit of 0 or a wrong unit is refused", (await req("a", "POST", `/api/admin/users/${id3}/credits/adjust`, { limit: { amount: 0, unit: "hours" } })).s === 400 && (await req("a", "POST", `/api/admin/users/${id3}/credits/adjust`, { limit: { amount: 2, unit: "years" } })).s === 400);
+  }
   console.log(bad ? bad + " FAILED" : "all expiry tests passed"); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error("TEST ERROR", e); process.exit(1); });

@@ -79,11 +79,12 @@ function showUser(id) {
   openDrawer(`
     <div class="d-head">${userCell(u)}${u.status === "blocked" ? `<span class="st blocked" style="align-self:flex-start"><i></i>Blocked</span>` : ""}</div>
     <div class="grid g-2">
-      ${tile("Credits left", `<span class="big-num" style="font-size:28px">${n0(u.credits?.left)}</span>`, u.credits ? (u.credits.expired ? `ended ${esc(fmtWhen(u.credits.endsAt))}` : `ends ${esc(fmtWhen(u.credits.endsAt))} · <b data-left="${u.credits.endsAt}">${esc(D.timeLeft(u.credits.endsAt - serverNow()))} left</b>`) : "no credits yet")}
+      ${tile("Credits left", `<span class="big-num" style="font-size:28px">${n0(u.credits?.left)}</span>`, u.credits ? (u.credits.endsAt == null ? "no time limit" : u.credits.expired ? `ended ${esc(fmtWhen(u.credits.endsAt))}` : `ends ${esc(fmtWhen(u.credits.endsAt))} · <b data-left="${u.credits.endsAt}">${esc(D.timeLeft(u.credits.endsAt - serverNow()))} left</b>`) : "no credits yet")}
       ${tile("Made", n0(us.ok), `${us.failed} failed · ${us.active} in progress`)}
     </div>
     <div class="d-actions">
       ${hasCredits(u) ? `<button class="btn primary" data-adjust="${esc(u.id)}">Change credits</button>
+      ${u.credits.endsAt == null ? `<button class="btn" data-limit="${esc(u.id)}" title="The 24 hours start the moment you click">Start 24 hours now</button>` : `<button class="btn" data-nolimit="${esc(u.id)}">Remove time limit</button>`}
       <button class="btn" data-week="${esc(u.id)}">Renew</button>
       <button class="btn" data-endcredits="${esc(u.id)}">End credits now</button>` : `<button class="btn primary" data-week="${esc(u.id)}">${u.credits ? "Renew credits" : "Give credits"}</button>${u.credits ? `
       <button class="btn" data-adjust="${esc(u.id)}">Extend old credits</button>` : ""}`}
@@ -94,8 +95,8 @@ function showUser(id) {
     </div>
     ${u.credits ? `<div class="d-section"><div class="section-label">Current credits</div><dl class="kv">
       <dt>Started</dt><dd>${esc(fmtWhen(u.credits.startsAt))}</dd>
-      <dt>Ends</dt><dd>${esc(fmtWhen(u.credits.endsAt))}</dd>
-      <dt>Length</dt><dd class="text">${esc(u.credits.length || `${u.credits.days} days`)}</dd>
+      <dt>Ends</dt><dd>${u.credits.endsAt == null ? "No time limit" : esc(fmtWhen(u.credits.endsAt))}</dd>
+      <dt>Length</dt><dd class="text">${esc(u.credits.endsAt == null ? "No time limit" : u.credits.length || `${u.credits.days} days`)}</dd>
       <dt>Paid</dt><dd>${money(u.credits.usd)}</dd>
       <dt>Credits used or reserved</dt><dd>${n0(u.credits.used)}</dd>
       <dt>kie.ai cost so far</dt><dd>${money(u.credits.cost * s.costPerCredit)}</dd>

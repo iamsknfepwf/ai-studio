@@ -15,7 +15,7 @@ function usersTable(list) {
       const us = userStats(u.id);
       return `<tr class="clickable" data-user="${esc(u.id)}">
         <td>${userCell(u)}</td>
-        <td class="num"><span class="big-num">${n0(u.credits?.left)}</span><br><small class="dim">${u.credits ? (u.credits.expired ? `ended ${esc(fmtWhen(u.credits.endsAt))}` : `<span data-left="${u.credits.endsAt}">${esc(D.timeLeft(u.credits.endsAt - serverNow()))} left</span>`) : "no credits yet"}</small></td>
+        <td class="num"><span class="big-num">${n0(u.credits?.left)}</span><br><small class="dim">${u.credits ? (u.credits.endsAt == null ? "no time limit" : u.credits.expired ? `ended ${esc(fmtWhen(u.credits.endsAt))}` : `<span data-left="${u.credits.endsAt}">${esc(D.timeLeft(u.credits.endsAt - serverNow()))} left</span>`) : "no credits yet"}</small></td>
         <td class="num">${n0(us.ok)}</td>
         <td class="num">${us.failed ? n0(us.failed) : `<span class="dim">0</span>`}</td>
         <td class="num">${us.active ? n0(us.active) : `<span class="dim">0</span>`}</td>

@@ -6,7 +6,7 @@ const { settings, saveSettings } = require("../../services/settings");
 const { cleanSite, cleanCatalog } = require("../../services/catalog");
 const { snapshot } = require("../../services/overview");
 const { MODELS, getRates } = require("../../../public/shared/models");
-const { UNITS } = require("../../../public/shared/duration");
+const { UNITS, NEVER } = require("../../../public/shared/duration");
 
 router.put("/settings", wrap(async (req, res) => {
   const cur = await settings(true), b = req.body || {};
@@ -25,7 +25,7 @@ router.put("/settings", wrap(async (req, res) => {
     defaultModel: Object.hasOwn(MODELS, String(b.defaultModel)) ? b.defaultModel : cur.defaultModel,
     packageCredits: Math.max(1, parseInt(b.packageCredits ?? cur.packageCredits, 10) || cur.packageCredits),
     packageAmount: Math.max(1, parseInt(b.packageAmount ?? cur.packageAmount, 10) || cur.packageAmount),
-    packageUnit: Object.hasOwn(UNITS, String(b.packageUnit)) ? String(b.packageUnit) : cur.packageUnit,
+    packageUnit: Object.hasOwn(UNITS, String(b.packageUnit)) || b.packageUnit === NEVER ? String(b.packageUnit) : cur.packageUnit,
     packageUsd: Math.max(0, Number(b.packageUsd ?? cur.packageUsd) || 0),
     modelsOff: Array.isArray(b.modelsOff) ? Object.keys(MODELS).filter((m) => b.modelsOff.includes(m)) : cur.modelsOff,
     paused: !!(b.paused ?? cur.paused),

@@ -53,7 +53,7 @@ router.delete("/users/:id", wrap(async (req, res) => {
   });
   if (!u) throw httpErr(404, "Unknown user");
   const p = await store.getPeriod(id);
-  if (p && p.endsAt > now()) await store.savePeriod(id, { ...p, endsAt: now() });
+  if (p && (p.endsAt == null || p.endsAt > now())) await store.savePeriod(id, { ...p, endsAt: now() });
   recheckTopup();
   await audit("users", "User removed", u.name, email);
   res.json(await snapshot());

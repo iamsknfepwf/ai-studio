@@ -13,7 +13,7 @@ router.post("/videos/:id/give-back", wrap(async (req, res) => {
   const u = await store.getUser(v.userId); if (!u) throw httpErr(404, "Unknown user");
   if (!v.credits) throw httpErr(400, "This one wasn't paid with credits");
   const p = await store.getPeriod(u.id);
-  if (p?.id !== v.periodId || now() >= p.endsAt) throw httpErr(400, "Those credits have ended, so they can't be given back");
+  if (p?.id !== v.periodId || (p.endsAt != null && now() >= p.endsAt)) throw httpErr(400, "Those credits have ended, so they can't be given back");
   await store.releaseCredits(v.periodId, v.id);
   v.givenBack = true; await store.saveVideo(v);
   await audit("videos", "Credits given back", u.name, `${v.id} · ${v.credits} credits`);

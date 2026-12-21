@@ -25,10 +25,13 @@ $("#dialog").addEventListener("click", (e) => { if (e.target.closest("[data-clos
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 // Shown only when this computer's clock is more than 5 s off; all times here already use the server's clock.
 const clockNote = () => Math.abs(clockSkewMs()) > 5000 ? `<br><small style="color:var(--warn)">Your computer's clock is ${D.timeLeft(Math.abs(clockSkewMs()))} ${clockSkewMs() < 0 ? "fast" : "slow"}. Times here use the server's correct clock.</small>` : "";
+// The unit list and ready buttons; "never" (no time limit) comes first where it is allowed.
+const unitOptions = (unit, never = true) => (never ? [D.NEVER] : []).concat(Object.keys(D.UNITS)).map((k) => `<option value="${k}" ${k === unit ? "selected" : ""}>${k === D.NEVER ? "no time limit" : k}</option>`).join("");
+const presetButtons = (never = true) => (never ? `<button type="button" data-dur="1|${D.NEVER}">No time limit</button>` : "") + D.PRESETS.map(([a, u]) => `<button type="button" data-dur="${a}|${u}">${D.describe(a, u)}</button>`).join("");
 function durationFields(p, amount, unit) {
   return `<div class="form-row"><label for="${p}Amount">Credits last for</label>
-      <div class="quick" id="${p}Presets">${D.PRESETS.map(([a, u]) => `<button type="button" data-dur="${a}|${u}">${D.describe(a, u)}</button>`).join("")}</div>
-      <div class="dur-row"><input class="field" id="${p}Amount" name="amount" type="number" min="1" step="1" value="${amount}"><select class="select" id="${p}Unit" name="unit" aria-label="Unit">${Object.keys(D.UNITS).map((k) => `<option value="${k}" ${k === unit ? "selected" : ""}>${k}</option>`).join("")}</select></div>
+      <div class="quick" id="${p}Presets">${presetButtons()}</div>
+      <div class="dur-row"><input class="field" id="${p}Amount" name="amount" type="number" min="1" step="1" value="${amount}"><select class="select" id="${p}Unit" name="unit" aria-label="Unit">${unitOptions(unit)}</select></div>
       <details class="exact" id="${p}Exact"><summary>Or choose an exact end date and time</summary><input class="field" id="${p}End" name="endsAt" type="datetime-local" step="1"><small>Your time zone: ${esc(zone())}</small></details></div>
     <div class="preview-line" id="${p}Ends"></div>`;
 }
@@ -36,6 +39,13 @@ function wireDuration(p) {
   const amt = $("#" + p + "Amount"), unit = $("#" + p + "Unit"), end = $("#" + p + "End");
   const ends = () => end.value ? new Date(end.value).getTime() : D.addDuration(serverNow(), Math.max(1, parseInt(amt.value, 10) || 1), unit.value);
   const show = () => {
+    const never = !end.value && unit.value === D.NEVER;
+    amt.disabled = never;
+    if (never) {
+      $$(`#${p}Presets button`).forEach((b) => b.classList.toggle("is-on", b.dataset.dur.endsWith("|" + D.NEVER)));
+      $("#" + p + "Ends").innerHTML = `<b>No time limit</b> · the credits stay until they are used. You can start a limit (e.g. 24 hours) any time later with "Change credits".`;
+      return;
+    }
     const e = ends(), ms = e - serverNow(), bad = !(ms >= D.MIN_MS && ms <= D.MAX_MS);
     $$(`#${p}Presets button`).forEach((b) => b.classList.toggle("is-on", !end.value && b.dataset.dur === `${amt.value}|${unit.value}`));
     $("#" + p + "Ends").innerHTML = bad ? `<b style="color:var(--danger)">Must end between 1 minute and 2 years from now</b>` : `Ends <b>${esc(fmtWhen(e))}</b> · in ${esc(D.timeLeft(ms))} · counted from the moment you press the button` + clockNote();
@@ -45,7 +55,7 @@ function wireDuration(p) {
   clearInterval(tick); tick = setInterval(show, 1000); show();
 }
 // What the server gets: an exact end if one was chosen, else amount + unit
-const readDuration = (fd) => fd.get("endsAt") ? { endsAt: new Date(fd.get("endsAt")).getTime() } : { amount: Number(fd.get("amount")), unit: String(fd.get("unit")) };
+const readDuration = (fd) => !fd.get("endsAt") && fd.get("unit") === D.NEVER ? { unit: D.NEVER } : fd.get("endsAt") ? { endsAt: new Date(fd.get("endsAt")).getTime() } : { amount: Number(fd.get("amount")), unit: String(fd.get("unit")) };
 
 function weekDialog(uid) {
   const u = state.data.users.find((x) => x.id === uid); if (!u) return;
@@ -73,22 +83,32 @@ function weekDialog(uid) {
 const forInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 19);
 function adjustDialog(uid) {
   const u = state.data.users.find((x) => x.id === uid); if (!u?.credits) return;
-  const c = u.credits, real = Math.max(0, c.credits - c.used), end0 = forInput(c.endsAt);
+  const c = u.credits, real = Math.max(0, c.credits - c.used), noLimit = c.endsAt == null;
+  const nowText = noLimit ? "no time limit" : c.expired ? `ended ${fmtDT(c.endsAt, false)}` : `valid until ${fmtDT(c.endsAt, false)}`;
   openDialog(`
-    <h3>Change credits: ${esc(u.name)}</h3><p>${n0(real)} left, ${c.expired ? "ended" : "valid until"} ${esc(fmtDT(c.endsAt, false))}.</p>
+    <h3>Change credits: ${esc(u.name)}</h3><p>${n0(real)} left, ${esc(nowText)}.</p>
     <div class="seg" id="adMode"><button type="button" data-v="add" class="is-on">Add</button><button type="button" data-v="remove">Remove</button><button type="button" data-v="set">Set exactly</button></div>
     <input type="hidden" name="mode" value="add">
-    <div class="form-row"><label for="adAmt">Credits</label><input class="field" id="adAmt" name="amount" type="number" step="1" min="0" max="1000000" placeholder="leave empty to change only the date">
+    <div class="form-row"><label for="adAmt">Credits</label><input class="field" id="adAmt" name="amount" type="number" step="1" min="0" max="1000000" placeholder="leave empty to change only the time limit">
       <div class="quick">${[100, 500, 1000, 5000, 12000].map((n) => `<button type="button" data-q="${n}">${n0(n)}</button>`).join("")}</div></div>
     <div class="preview-line" id="adPreview"></div>
-    <div class="form-row"><label for="adEnd">Ends (your time zone: ${esc(zone())})</label><input class="field" id="adEnd" name="end" type="datetime-local" step="1" required value="${end0}">
-      <div class="quick" id="adEndQuick"><button type="button" data-from="end" data-add="3600000">+1 hour</button><button type="button" data-from="end" data-add="86400000">+24 hours</button><button type="button" data-from="now" data-add="86400000">24 hours from now</button><button type="button" data-from="now" data-add="60000">End in 1 minute</button></div><small id="adEndLeft"></small></div>
+    <div class="form-row"><label>Time limit</label>
+      <div class="seg" id="adLim"><button type="button" data-v="keep" class="is-on">Keep as is</button><button type="button" data-v="start">Start from now</button><button type="button" data-v="exact">Exact end</button><button type="button" data-v="none">No time limit</button></div>
+      <input type="hidden" name="lim" value="keep">
+      <div id="adLimStart" hidden><div class="quick" id="adPresets">${presetButtons(false)}</div>
+        <div class="dur-row"><input class="field" id="adLimAmt" name="limAmount" type="number" min="1" step="1" value="24" aria-label="How long"><select class="select" id="adLimUnit" name="limUnit" aria-label="Unit">${unitOptions("hours", false)}</select></div></div>
+      <div id="adLimExact" hidden><input class="field" id="adEnd" name="end" type="datetime-local" step="1" value="${noLimit ? "" : forInput(c.endsAt)}" aria-label="Exact end">
+        <div class="quick" id="adEndQuick"><button type="button" data-from="end" data-add="3600000">+1 hour</button><button type="button" data-from="end" data-add="86400000">+24 hours</button><button type="button" data-from="now" data-add="60000">End in 1 minute</button></div><small>Your time zone: ${esc(zone())}</small></div>
+      <div class="preview-line" id="adEndLeft"></div></div>
     <div class="form-row"><label for="adNote">Note (optional)</label><input class="field" id="adNote" name="note" maxlength="140"></div>
     <div class="form-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn primary">Save</button></div>`,
     async (fd) => {
       const change = { mode: fd.get("mode"), amount: fd.get("amount") === "" ? null : Number(fd.get("amount")), note: String(fd.get("note") || "").trim() };
-      if (fd.get("end") !== end0) change.endsAt = new Date(fd.get("end")).getTime();
-      if (change.amount == null && !change.endsAt) throw new Error("Nothing changed yet");
+      const lim = fd.get("lim");
+      if (lim === "start") change.limit = { amount: Number(fd.get("limAmount")), unit: String(fd.get("limUnit")) };
+      if (lim === "exact") { const e = new Date(fd.get("end")).getTime(); if (!Number.isFinite(e)) throw new Error("Choose the end date and time"); change.endsAt = e; }
+      if (lim === "none" && !noLimit) change.noLimit = true;
+      if (change.amount == null && !change.limit && !change.endsAt && !change.noLimit) throw new Error("Nothing changed yet");
       state.data = await state.api.adjustCredits(uid, change);
       toast(`${u.name} now has ${n0(state.data.users.find((x) => x.id === uid).credits.left)} credits`, "ok"); rerender();
     });
@@ -100,9 +120,31 @@ function adjustDialog(uid) {
   $("#adMode").addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (!b) return; $$("#adMode button").forEach((x) => x.classList.toggle("is-on", x === b)); mode.value = b.dataset.v; upd(); });
   form.querySelector(".quick").addEventListener("click", (e) => { const q = e.target.closest("[data-q]"); if (q) { amt.value = q.dataset.q; upd(); } });
   amt.addEventListener("input", upd); upd();
-  const endIn = $("#adEnd"), left = () => { const e = new Date(endIn.value).getTime(); $("#adEndLeft").textContent = Number.isFinite(e) ? (e > serverNow() ? `Ends ${fmtWhen(e)} · in ${D.timeLeft(e - serverNow())}` : "That moment has already passed") : ""; };
-  $("#adEndQuick").addEventListener("click", (e) => { const b = e.target.closest("[data-add]"); if (!b) return; const base = b.dataset.from === "now" ? serverNow() : Math.max(serverNow(), new Date(endIn.value).getTime() || c.endsAt); endIn.value = forInput(base + Number(b.dataset.add)); left(); });
-  endIn.addEventListener("input", left); clearInterval(tick); tick = setInterval(left, 1000); left();
+  // Time limit: keep / start from now (counted from Save, server clock) / exact end / none
+  const lim = form.querySelector("[name=lim]"), endIn = $("#adEnd"), lAmt = $("#adLimAmt"), lUnit = $("#adLimUnit");
+  const ends = (e) => e > serverNow() ? `Ends <b>${esc(fmtWhen(e))}</b> · in ${esc(D.timeLeft(e - serverNow()))}` : `<b style="color:var(--danger)">That moment has already passed</b>`;
+  const left = () => {
+    const m = lim.value;
+    $("#adLimStart").hidden = m !== "start"; $("#adLimExact").hidden = m !== "exact";
+    $$("#adPresets button").forEach((b) => b.classList.toggle("is-on", b.dataset.dur === `${lAmt.value}|${lUnit.value}`));
+    let html;
+    if (m === "keep") html = noLimit ? "Now: <b>no time limit</b>" : c.expired ? `Now: ended ${esc(fmtWhen(c.endsAt))}` : `Now: ${ends(c.endsAt)}`;
+    else if (m === "none") html = `<b>No time limit</b> · the credits stay until they are used`;
+    else if (m === "start") html = `${ends(D.addDuration(serverNow(), Math.max(1, parseInt(lAmt.value, 10) || 1), lUnit.value))} · counted from the moment you press Save`;
+    else { const e = new Date(endIn.value).getTime(); html = Number.isFinite(e) ? ends(e) : "Choose the end date and time"; }
+    $("#adEndLeft").innerHTML = html + clockNote();
+  };
+  $("#adLim").addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (!b) return; $$("#adLim button").forEach((x) => x.classList.toggle("is-on", x === b)); lim.value = b.dataset.v; left(); });
+  $("#adPresets").addEventListener("click", (e) => { const b = e.target.closest("[data-dur]"); if (!b) return; [lAmt.value, lUnit.value] = b.dataset.dur.split("|"); left(); });
+  $("#adEndQuick").addEventListener("click", (e) => { const b = e.target.closest("[data-add]"); if (!b) return; const base = b.dataset.from === "now" ? serverNow() : Math.max(serverNow(), new Date(endIn.value).getTime() || c.endsAt || serverNow()); endIn.value = forInput(base + Number(b.dataset.add)); left(); });
+  [endIn, lAmt, lUnit].forEach((x) => x.addEventListener("input", left)); lUnit.addEventListener("change", left);
+  clearInterval(tick); tick = setInterval(left, 1000); left();
+}
+// One click from the drawer: start a time limit now (e.g. 24 hours), or remove it.
+async function quickLimit(uid, change, done) {
+  const u = state.data.users.find((x) => x.id === uid); if (!u?.credits) return;
+  try { state.data = await state.api.adjustCredits(uid, change); toast(done, "ok"); rerender(); }
+  catch (err) { toast(err.message || "Couldn't save", "err"); }
 }
 function addUserDialog() {
   openDialog(`
@@ -172,4 +214,4 @@ function topupDialog() {
   $("#tuCredits").addEventListener("input", upd); $("#tuUsd").addEventListener("input", upd);
 }
 
-export { closeDialog, weekDialog, adjustDialog, addUserDialog, passwordDialog, editUserDialog, adminPasswordDialog, kieKeyDialog, topupDialog };
+export { closeDialog, quickLimit, weekDialog, adjustDialog, addUserDialog, passwordDialog, editUserDialog, adminPasswordDialog, kieKeyDialog, topupDialog };

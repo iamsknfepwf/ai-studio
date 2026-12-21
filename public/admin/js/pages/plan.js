@@ -36,7 +36,7 @@ function renderPlan() {
     <section class="panel">
       <div class="panel-head"><div><h3>Customers with credits</h3><p>1 customer credit needs at most ${API_PER_CREDIT} kie.ai credits</p></div></div>
       <div class="table-wrap"><table class="tbl"><thead><tr><th>Customer</th><th class="num">Credits left</th><th class="num">kie.ai credits needed</th><th class="num">Ends</th></tr></thead>
-      <tbody>${rows.length ? rows.map((u) => `<tr class="clickable" data-user="${esc(u.id)}"><td>${userCell(byId(u.id))}</td><td class="num">${n0(u.left)}</td><td class="num">${n0(u.needed)}</td><td class="num">${esc(fmtDT(u.endsAt, false))}</td></tr>`).join("") : `<tr class="empty-row"><td colspan="4">No customer has credits. Give some under Users.</td></tr>`}</tbody></table></div>
+      <tbody>${rows.length ? rows.map((u) => `<tr class="clickable" data-user="${esc(u.id)}"><td>${userCell(byId(u.id))}</td><td class="num">${n0(u.left)}</td><td class="num">${n0(u.needed)}</td><td class="num">${u.endsAt == null ? "No time limit" : esc(fmtDT(u.endsAt, false))}</td></tr>`).join("") : `<tr class="empty-row"><td colspan="4">No customer has credits. Give some under Users.</td></tr>`}</tbody></table></div>
     </section>
     <section class="panel">
       <div class="panel-head"><div><h3>Sales</h3><p>${n0(sales.length)} sale${sales.length === 1 ? "" : "s"}, ${money(sales.reduce((s, x) => s + x.usd, 0))} in total. Profit is before payment fees.</p></div></div>

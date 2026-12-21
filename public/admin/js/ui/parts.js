@@ -34,7 +34,7 @@ function alertsHTML(s) {
     const auto = d.audit.find((a) => a.action === "Model switched off" && off.includes(a.target));
     out.push(`<div class="alert warn">${ICONS.warn}<div><b>${esc(off.join(", "))} ${off.length > 1 ? "are" : "is"} switched off.</b> ${auto ? esc(auto.detail) : "Customers can't use it. Enable it in Models & pricing."}</div></div>`);
   }
-  for (const u of d.users) if (u.credits && u.status === "active") {
+  for (const u of d.users) if (u.credits?.endsAt != null && u.status === "active") {
     const left = u.credits.endsAt - now();
     if (left <= 0 && left > -7 * DAY) out.push(`<div class="alert warn">${ICONS.warn}<div><b>${esc(u.name)}'s credits ended</b> on ${esc(fmtDT(u.credits.endsAt, false))}. Renew it when they pay.</div></div>`);
   }

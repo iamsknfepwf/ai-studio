@@ -14,7 +14,7 @@ async function snapshot() {
   ]);
   const withCredits = Object.keys(periods), usage = await store.usage(withCredits.map((id) => periods[id].id)), t = now();
   const creditsOf = Object.fromEntries(withCredits.map((id, i) => {
-    const p = periods[id], { used, cost } = usage[i], expired = t >= p.endsAt;
+    const p = periods[id], { used, cost } = usage[i], expired = p.endsAt != null && t >= p.endsAt;
     return [id, { ...p, used, cost, expired, left: expired ? 0 : Math.max(0, p.credits - used) }];
   }));
   return {

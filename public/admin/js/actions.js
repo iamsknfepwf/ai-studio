@@ -6,7 +6,7 @@ import { filteredUsers, usersTable } from "./pages/users.js";
 import { closeDrawer, showVideo, showUser } from "./ui/drawer.js";
 import { siteForm, readSite, updatePreview } from "./pages/site.js";
 import { modelsForm, readModels, updateMargin } from "./pages/models.js";
-import { closeDialog, weekDialog, adjustDialog, addUserDialog, passwordDialog, editUserDialog, adminPasswordDialog, kieKeyDialog, topupDialog } from "./ui/dialogs.js";
+import { closeDialog, quickLimit, weekDialog, adjustDialog, addUserDialog, passwordDialog, editUserDialog, adminPasswordDialog, kieKeyDialog, topupDialog } from "./ui/dialogs.js";
 import { rerender } from "./router.js";
 
 async function save(changes, done) {
@@ -37,6 +37,10 @@ document.addEventListener("click", async (e) => {
   }
   const wk = e.target.closest("[data-week]"); if (wk) { e.stopPropagation(); return weekDialog(wk.dataset.week); }
   const adj = e.target.closest("[data-adjust]"); if (adj) { e.stopPropagation(); return adjustDialog(adj.dataset.adjust); }
+  const lm = e.target.closest("[data-limit]");
+  if (lm) return quickLimit(lm.dataset.limit, { limit: { amount: 24, unit: "hours" } }, "24 hours started now");
+  const nl = e.target.closest("[data-nolimit]");
+  if (nl) { if (!confirm("Remove the time limit? The credits will stay until they are used.")) return; return quickLimit(nl.dataset.nolimit, { noLimit: true }, "Time limit removed"); }
   const ec = e.target.closest("[data-endcredits]");
   if (ec) {
     const u = state.data.users.find((x) => x.id === ec.dataset.endcredits);

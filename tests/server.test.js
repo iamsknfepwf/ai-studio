@@ -134,8 +134,8 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   s = await snap(); await req("a", "PUT", "/api/admin/settings", { ...s.settings, modelsOff: [] }); ok("admin turns it on again", (await me("cred")).models.includes("picture"));
   const legacySave = await req("a", "PUT", "/api/admin/settings", { paused: false, defaultAllowance: 10, lowBalanceAlert: 5000, creditsPerVideo: 180, keepMinutes: 60, autoRetries: 2 });
   ok("other settings keep the package", legacySave.d.settings.packageCredits === 12000 && Array.isArray(legacySave.d.settings.modelsOff));
-  ok("package length starts at 24 hours", legacySave.d.settings.packageAmount === 24 && legacySave.d.settings.packageUnit === "hours" && !("packageDays" in legacySave.d.settings), legacySave.d.settings);
-  { const r = await req("a", "PUT", "/api/admin/settings", { packageAmount: 3, packageUnit: "days" }); ok("package length can be any amount and unit", r.d.settings.packageAmount === 3 && r.d.settings.packageUnit === "days"); await req("a", "PUT", "/api/admin/settings", { packageAmount: 24, packageUnit: "hours" }); }
+  ok("package default is no time limit", legacySave.d.settings.packageUnit === "never" && !("packageDays" in legacySave.d.settings), legacySave.d.settings);
+  { const r = await req("a", "PUT", "/api/admin/settings", { packageAmount: 3, packageUnit: "days" }); ok("package length can be any amount and unit", r.d.settings.packageAmount === 3 && r.d.settings.packageUnit === "days"); const nv = await req("a", "PUT", "/api/admin/settings", { packageAmount: 24, packageUnit: "never" }); ok("package can be set back to no time limit", nv.d.settings.packageUnit === "never"); }
 
   // admin: everything else
   const adj = (b) => req("a", "POST", `/api/admin/users/${c1}/credits/adjust`, b), left0 = (await me("cred")).creditsLeft;
