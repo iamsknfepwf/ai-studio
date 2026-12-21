@@ -96,8 +96,11 @@ button.ref-progress { width: 100%; height: 100%; color: #fff; cursor: pointer; }
 .mention-item small { display: block; font-size: 11px; color: var(--faint); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Controls row */
-.controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; flex-wrap: wrap; }
-.controls-left, .controls-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* Options on the left wrap onto more lines when needed; the price and Generate always stay
+   together on the right, so the button never drops below the options. */
+.controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding-top: 8px; }
+.controls-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.controls-right { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; justify-self: end; }
 .ctrl-group { position: relative; }
 .ctrl {
   display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px; border-radius: 10px;
@@ -116,8 +119,14 @@ button.ref-progress { width: 100%; height: 100%; color: #fff; cursor: pointer; }
   display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 11px; border-radius: 10px;
   font-size: 12px; color: var(--faint); border: 1px dashed var(--line-2);
 }
-.estimate { font: 500 12px var(--mono); color: var(--muted); padding: 0 6px; white-space: nowrap; }
+/* Price: one line normally; a small warning line on top when there are no credits */
+.estimate { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 1px; min-height: 32px; padding: 0 4px; font: 500 12px/1.3 var(--mono); color: var(--muted); white-space: nowrap; }
+.estimate:empty { display: none; }
+.estimate > span { animation: est-in .22s var(--ease); }
 .estimate b { color: var(--text); font-weight: 600; }
+.est-warn { font-size: 10.5px; font-weight: 600; letter-spacing: .02em; color: var(--danger); }
+.est-cost.short b { color: var(--danger); }
+@keyframes est-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
 
 .generate {
   position: relative; display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 16px 0 18px; border-radius: 12px;

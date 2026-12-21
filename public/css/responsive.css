@@ -28,7 +28,9 @@
 @media (max-width: 480px) {
   .brand-name { display: none; }
   .tab { padding: 0 9px; font-size: 12px; }
-  .estimate { display: none; }
+  .controls { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .controls-right { justify-self: stretch; justify-content: space-between; margin-left: 0; }
+  .estimate { align-items: flex-start; }
   .ratio-pop { width: 260px; }
 }
 @media (prefers-reduced-motion: reduce) {

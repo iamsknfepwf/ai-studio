@@ -62,6 +62,11 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
 
   // someone without credits yet
   await ev(`fetch('/api/logout', { method: 'POST' })`); await login("n@t.co"); await until(async () => (await txt("#estimate")).includes("No credits yet")); ok("no credits yet: says so, and still shows what it would cost", (await txt("#balanceValue")) === "0 credits" && /No credits yet/.test(await txt("#estimate")) && /Costs/.test(await txt("#estimate")), await txt("#estimate")); await shot("fc-none.png");
+  for (const w of [1440, 1336, 1100, 900]) { await size(w, 900); await click(`[data-model="pro"][data-q="720p"]`); await sleep(150);
+    ok(`${w}px: Generate stays beside the options, not pushed below`, await ev(`(() => { const g = document.getElementById("generateBtn").getBoundingClientRect(), m = document.getElementById("modelBtn").getBoundingClientRect(); return g.top < m.bottom && g.right <= innerWidth; })()`)); }
+  await size(390, 844, true); await sleep(150); await shot("fc-none-phone.png");
+  ok("phone: price stays visible next to Generate, nothing overflows", await ev(`document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.getElementById("estimate")).display !== "none" && (() => { const e = document.getElementById("estimate").getBoundingClientRect(), g = document.getElementById("generateBtn").getBoundingClientRect(); return Math.abs(e.top + e.height / 2 - (g.top + g.height / 2)) < 12 && e.right <= g.left; })()`));
+  await size(1440, 900);
 
   // admin again
   await req("a", "POST", `/api/admin/users/${id}/credits/adjust`, { amount: 11794 });

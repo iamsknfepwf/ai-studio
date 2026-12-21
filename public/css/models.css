@@ -18,4 +18,4 @@
 /* phones: the menu spans the whole composer instead of hanging off its button */
 @media (max-width: 860px) { .model-group { position: static; } .model-pop { left: 10px; right: 10px; width: auto; max-width: none; } }
 /* the price must be visible on phones too */
-@media (max-width: 480px) { .estimate { display: inline; } .model-opt { flex-wrap: wrap; } }
+@media (max-width: 480px) { .model-opt { flex-wrap: wrap; } }
