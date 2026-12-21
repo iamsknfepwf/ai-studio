@@ -34,24 +34,24 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
   ok("an empty message switches the bar off", (await snap()).settings.site.notice === "");
 
   // ── models
-  r = await put({ catalog: { studio: { name: "Nova Fast", about: "Quick" }, pro: { name: "Nova Pro", maxSeconds: 20, defaultSeconds: 8, off: ["1080p"] }, picture: { name: "Nova Photo" } }, defaultModel: "pro" });
+  r = await put({ catalog: { studio: { name: "Nova Fast", about: "Quick" }, pro: { name: "Nova Pro", maxSeconds: 20, defaultSeconds: 8, off: ["720p"] }, picture: { name: "Nova Photo" } }, defaultModel: "pro" });
   let m = await me();
   ok("customers get the new names", m.catalog.studio.name === "Nova Fast" && m.catalog.pro.name === "Nova Pro" && m.catalog.picture.name === "Nova Photo" && m.defaultModel === "pro", m.catalog);
   h = await home();
   ok("old names and real names are nowhere on the customer page", !/muse|happywan|seedream|studio video/i.test(h + JSON.stringify(m)), (h + JSON.stringify(m)).match(/.{20}(muse|happywan|seedream|studio video).{20}/i)?.[0]);
   ok("the admin still sees what each one really is", (await snap()).realNames.studio === "Muse 2");
-  ok("pro only offers 1080p now (720p removed)", Object.keys(m.rates.pro).join() === "1080p", m.rates.pro);
-  ok("a switched-off quality is refused", (await gen({ model: "pro", quality: "1080p", duration: 5 })).s === 400);
+  ok("pro only offers 720p (1080p removed)", Object.keys(m.rates.pro).join() === "720p", m.rates.pro);
+  ok("a switched-off quality is refused", (await gen({ model: "pro", quality: "720p", duration: 5 })).s === 400);
   await put({ catalog: { pro: { off: [] } } });
-  const long = await gen({ model: "pro", quality: "1080p", duration: 45 });
-  ok("longest length is kept by the server (45 → 20 s)", long.s === 200 && long.d.duration === 20 && long.d.credits === 400, long.d);
-  ok("messages use the new name", /Nova Fast/.test((await gen({ model: "pro", quality: "1080p", duration: 5, previousVideoId: "x" })).d.error));
+  const long = await gen({ model: "pro", quality: "720p", duration: 45 });
+  ok("longest length is kept by the server (45 → 20 s)", long.s === 200 && long.d.duration === 20 && long.d.credits === 200, long.d);
+  ok("messages use the new name", /Nova Fast/.test((await gen({ model: "pro", quality: "720p", duration: 5, previousVideoId: "x" })).d.error));
   ok("only the technical duration range is enforced: too long, default beyond max, everything off", (await Promise.all([{ pro: { maxSeconds: 99 } }, { pro: { maxSeconds: 10, defaultSeconds: 12 } }].map((catalog) => put({ catalog })))).every((x) => x.s === 400));
-  ok("…but the model's own business choices are never blocked: same name twice, no name, every quality off", (await Promise.all([{ studio: { name: "nova pro" } }, { studio: { name: "" } }, { pro: { off: ["1080p"] } }].map((catalog) => put({ catalog })))).every((x) => x.s === 200));
+  ok("…but the model's own business choices are never blocked: same name twice, no name, every quality off", (await Promise.all([{ studio: { name: "nova pro" } }, { studio: { name: "" } }, { pro: { off: ["720p"] } }].map((catalog) => put({ catalog })))).every((x) => x.s === 200));
   await put({ catalog: { studio: { name: "Nova Fast" }, pro: { off: [] } } });
   ok("…and the duration mistakes above changed nothing", (await me()).catalog.pro.maxSeconds === 20);
-  r = await put({ catalog: { pro: { labels: { "1080p": "Best quality" } }, studio: { labels: { "720p": "Smart HD" } }, picture: { labels: { "1K": "1K" } } } });
-  ok("quality labels can be anything", r.s === 200 && (await me()).catalog.pro.labels["1080p"] === "Best quality" && (await me()).catalog.studio.labels["720p"] === "Smart HD" && !("1K" in (await me()).catalog.picture.labels), r.d);
+  r = await put({ catalog: { pro: { labels: { "720p": "Best quality" } }, studio: { labels: { "720p": "Smart HD" } }, picture: { labels: { "1K": "1K" } } } });
+  ok("quality labels can be anything", r.s === 200 && (await me()).catalog.pro.labels["720p"] === "Best quality" && (await me()).catalog.studio.labels["720p"] === "Smart HD" && !("1K" in (await me()).catalog.picture.labels), r.d);
   r = await put({ catalog: { studio: { labels: { "720p": "Full HD" } }, picture: { labels: { "1K": "2K" } }, pro: { name: "4K Ultra" } } });
   ok("labels and names can claim any size at all — full control, no fact-checking", r.s === 200 && (await me()).catalog.studio.labels["720p"] === "Full HD" && (await me()).catalog.pro.name === "4K Ultra", r.d);
   await put({ catalog: { studio: { name: "Nova Fast", labels: { "720p": "Smart HD" } }, pro: { name: "Nova Pro" } } });
@@ -154,7 +154,7 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
     ok("the live line is for signed-in customers only", (await fetch(B + "/api/live")).status === 401);
   }
   ok("starts with the owner's first choice and length", (await txt("#modelLabel")) === "Nova Pro · Best quality" && (await txt("#durLabel")) === "8s", [await txt("#modelLabel"), await txt("#durLabel")]);
-  await click("#modelBtn"); const pop = await txt("#modelPop"); ok("new button text, sound badge hidden, no sizes shown", (await txt("#generateBtn .generate-label")) === "Create" && await ev("document.getElementById('soundBadge').hidden") && !/720p|1080p/.test(await ev("[...document.querySelectorAll('.model-q, #modelLabel')].map((x) => x.innerText).join()"))); ok("model list: new names and price, switched-off quality hidden", /Dream Video/.test(pop) && /Nova Photo/.test(pop) && /5 \/ sec/.test(pop) && !/10 \/ sec/.test(pop) && !/happywan|seedream|muse/i.test(pop), pop); await shot("ct-customer.png");
+  await click("#modelBtn"); const pop = await txt("#modelPop"); ok("new button text, sound badge hidden, no sizes shown", (await txt("#generateBtn .generate-label")) === "Create" && await ev("document.getElementById('soundBadge').hidden") && !/720p|1080p/.test(await ev("[...document.querySelectorAll('.model-q, #modelLabel')].map((x) => x.innerText).join()"))); ok("model list: new names and price", /Dream Video/.test(pop) && /Nova Photo/.test(pop) && /5 \/ sec/.test(pop) && /10 \/ sec/.test(pop) && !/happywan|seedream|muse/i.test(pop), pop); await shot("ct-customer.png");
   await click('[data-model="studio"]'); await click("#ideas [data-idea]"); await click("#generateBtn"); await until(() => ev(`document.querySelectorAll('.card').length === 1`)); ok("idea → generate works at the new price (8 s × 5)", (await snap()).videos[0].credits === 40, (await snap()).videos[0].credits);
 
   // live disable/enable: this exact browser tab stays open the whole time, no reload

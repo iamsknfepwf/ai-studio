@@ -73,7 +73,7 @@ at the owner's explicit request for full control.
 | Model | Customer pays | kie.ai charges |
 |---|---|---|
 | Studio Video 720p | 3 / second | 6 / second |
-| HappyWan 1080p | 20 per second | 40 per second |
+| HappyWan 720p | 10 per second | 20 per second |
 | Seedream 5.5 1K / 1.5K / 2K | 2 / 2 / 4 per image, +1 per uploaded image | 3.6 / 3.6 / 6.3, +1.44 |
 | GPT Image 2 1K / 2K | 3 / 5 per image | 6 / 10 (verified live against kie.ai 2026-12-21) |
 | Nano Banana Pro 1K / 2K | 9 / 9 per image | 18 / 18 (verified live against kie.ai 2026-12-21) |

@@ -6,7 +6,7 @@ const API_PER_CREDIT = 2; // one customer credit may cover at most this many kie
 // studio = Muse 2, pro = HappyWan, picture = Seedream 5.5, canvas = GPT Image 2, prism = Nano Banana Pro
 const RATES = {
   studio: { "720p": 6 },                      // per second
-  pro: { "1080p": 40 },      // per second, uploaded reference videos included
+  pro: { "720p": 20 },       // per second, uploaded reference videos included
   picture: { "1K": 3.6, "1.5K": 3.6, "2K": 6.3 },  // per image (3K excluded at the owner's request)
   canvas: { "1K": 6, "2K": 10 },              // per image (kie.ai official rate, checked 2026-12-21)
   prism: { "1K": 18, "2K": 18 },              // per image (kie.ai official rate, checked 2026-12-21)

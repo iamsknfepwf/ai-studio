@@ -17,8 +17,8 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   ok("video length read from the file", Math.abs(videoSeconds(mp4(4.2)) - 4.2) < 0.01);
   ok("faked short header is ignored (real track is longer)", videoSeconds(mp4(1, 40)) === 40);
   ok("garbage and fragmented files: length unknown", videoSeconds(Buffer.from("hello world, not a video")) === null && videoSeconds(Buffer.concat([mp4(3), box("moof", Buffer.alloc(8))])) === null);
-  const hw = buildTask({ model: "pro", quality: "1080p", prompt: "@Image1 waves at @Video2", ratio: "auto", duration: 10, images: ["https://x/i"], videos: ["https://x/v"] });
-  ok("HappyWan request matches its docs", hw.model === "happywan/video" && hw.input.resolution === "1080P" && hw.input.aspect_ratio === "adaptive" && hw.input.prompt === "Image1 waves at Video2" && hw.input.duration === 10 && hw.input.reference_task_type === "reference", hw);
+  const hw = buildTask({ model: "pro", quality: "720p", prompt: "@Image1 waves at @Video2", ratio: "auto", duration: 10, images: ["https://x/i"], videos: ["https://x/v"] });
+  ok("HappyWan request matches its docs", hw.model === "happywan/video" && hw.input.resolution === "720P" && hw.input.aspect_ratio === "adaptive" && hw.input.prompt === "Image1 waves at Video2" && hw.input.duration === 10 && hw.input.reference_task_type === "reference", hw);
   const sd = buildTask({ model: "picture", quality: "1K", prompt: "a cat", ratio: "1:1" }), se = buildTask({ model: "picture", quality: "1K", prompt: "edit", ratio: "auto", images: ["https://x/i"] });
   ok("Seedream picks create or edit", sd.model.endsWith("text-to-image") && sd.input.size === "1K" && !sd.input.image_urls && se.model.endsWith("image-to-image") && se.input.image_urls.length === 1);
   const mu = buildTask({ prompt: "p", ratio: "16:9", duration: 5, images: [], previousVideo: null });
@@ -44,8 +44,8 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   const done = (id) => until(async () => { const v = (await snap()).videos.find((x) => x.id === id); return ["completed", "failed"].includes(v.status) && v; });
   const jobs = [
     ["Studio 30s = 90", { model: "studio", duration: 30 }, 90, 180],
-    ["HappyWan 1080p 5s = 100", { model: "pro", quality: "1080p", duration: 5 }, 100, 200],
-    ["HappyWan 1080p 45s = 900", { model: "pro", quality: "1080p", duration: 45 }, 900, 1800],
+    ["HappyWan 720p 5s = 50", { model: "pro", quality: "720p", duration: 5 }, 50, 100],
+    ["HappyWan 720p 45s = 450", { model: "pro", quality: "720p", duration: 45 }, 450, 900],
     ["Seedream 1K = 2", { model: "picture", quality: "1K" }, 2, 3.6],
     ["Seedream 1.5K = 2", { model: "picture", quality: "1.5K" }, 2, 3.6],
     ["Seedream 2K = 4", { model: "picture", quality: "2K" }, 4, 6.3],
@@ -56,22 +56,22 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   ];
   const started = await Promise.all(jobs.map(([, b, credits]) => gen("cred", { ...b, credits })));
   ok("all ten start", started.every((r) => r.s === 200), started.map((r) => r.d.error));
-  m = await me("cred"); ok("credits are reserved at once (1,124)", m.creditsLeft === 12000 - 1124, m.creditsLeft);
+  m = await me("cred"); ok("credits are reserved at once (624)", m.creditsLeft === 12000 - 624, m.creditsLeft);
   const ends = await Promise.all(started.map((r) => done(r.d.id)));
   jobs.forEach(([n, , credits, api], i) => ok(n, ends[i].status === "completed" && ends[i].credits === credits && Math.abs(ends[i].kie.creditsConsumed - api) < 0.01, ends[i]));
   let s = await snap(), u = s.users.find((x) => x.id === c1);
-  ok("success keeps the charge; real cost tracked", u.credits.left === 10876 && Math.abs(u.credits.cost - 2245.5) < 0.01, u.credits);
+  ok("success keeps the charge; real cost tracked", u.credits.left === 11376 && Math.abs(u.credits.cost - 1245.5) < 0.01, u.credits);
   ok("all 10 counted as made, even when finishing together", u.videosMade === 10, u.videosMade);
   ok("customer sees no provider task id or cost", !/task|kie|expectedCost|periodId/i.test(Object.keys(started[0].d).join()), Object.keys(started[0].d));
 
   // failures
-  const f = await gen("cred", { prompt: "x [fail-always]", model: "pro", quality: "1080p", duration: 10 });
-  ok("reserved while failing", (await me("cred")).creditsLeft === 10876 - 200);
-  const fv = await done(f.d.id); ok("failed 3 times, then refunded once", fv.status === "failed" && fv.attempts.length === 3 && (await me("cred")).creditsLeft === 10876);
+  const f = await gen("cred", { prompt: "x [fail-always]", model: "pro", quality: "720p", duration: 10 });
+  ok("reserved while failing", (await me("cred")).creditsLeft === 11376 - 100);
+  const fv = await done(f.d.id); ok("failed 3 times, then refunded once", fv.status === "failed" && fv.attempts.length === 3 && (await me("cred")).creditsLeft === 11376);
   const r1 = await gen("cred", { prompt: "y [fail-once]", model: "studio", duration: 10 }); await done(r1.d.id);
-  ok("failed once, retried, charged once", (await me("cred")).creditsLeft === 10876 - 30);
+  ok("failed once, retried, charged once", (await me("cred")).creditsLeft === 11376 - 30);
   const k = { prompt: "same click [ok]", model: "studio", duration: 10, requestKey: "kk" }, [a1, a2] = await Promise.all([gen("cred", k), gen("cred", k)]); const a3 = await gen("cred", k);
-  ok("same click three times: one video, one charge", a3.s === 200 && [a1, a2].some((x) => x.s === 200) && (await me("cred")).creditsLeft === 10876 - 60, [a1.s, a2.s, a3.s]);
+  ok("same click three times: one video, one charge", a3.s === 200 && [a1, a2].some((x) => x.s === 200) && (await me("cred")).creditsLeft === 11376 - 60, [a1.s, a2.s, a3.s]);
   await done(a3.d.id);
 
   // rules
@@ -86,8 +86,8 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   ok("1K edit + 5 images = 7", ed.s === 200 && ed.d.credits === 7, ed.d);
   ok("someone else's upload is refused", (await week(c2, { credits: 100 })).s === 200 && (await gen("other", { model: "picture", references: { images: [img[0]] } })).s === 400);
   const v42 = await up("cred", "video", "video/mp4", mp4(4.2)); ok("upload reports its measured length", Math.abs(v42.seconds - 4.2) < 0.01);
-  const hv = await gen("cred", { model: "pro", quality: "1080p", duration: 5, references: { videos: [v42.url] } });
-  ok("HappyWan 5s + 4.2s reference = 200", hv.d.credits === 200, hv.d); const hve = await done(hv.d.id); ok("its real cost is covered", hve.kie.creditsConsumed <= 400);
+  const hv = await gen("cred", { model: "pro", quality: "720p", duration: 5, references: { videos: [v42.url] } });
+  ok("HappyWan 5s + 4.2s reference = 100", hv.d.credits === 100, hv.d); const hve = await done(hv.d.id); ok("its real cost is covered", hve.kie.creditsConsumed <= 200);
   const junk = await up("cred", "video", "video/mp4", Buffer.alloc(200)), long = await up("cred", "video", "video/mp4", mp4(50));
   ok("unreadable or too long reference refused", (await gen("cred", { model: "pro", duration: 5, references: { videos: [junk.url] } })).s === 400 && (await gen("cred", { model: "pro", duration: 5, references: { videos: [long.url] } })).s === 400);
   const wrong = await gen("cred", { model: "pro", duration: 5, references: { images: [v42.url] } }); ok("a video can't be passed off as a free image", wrong.s === 400);
@@ -98,14 +98,14 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   const won = burst.filter((x) => x.s === 200).length, left = (await me("other")).creditsLeft;
   ok("8 at once with 100 credits: never overspent", won <= 3 && burst.every((x) => [200, 402].includes(x.s)) && left === 100 - won * 30, { won, left });
   ok("refused ones leave no card behind", (await req("other", "GET", "/api/videos")).d.videos.length === won);
-  ok("too expensive: refused", (await gen("other", { model: "pro", quality: "1080p", duration: 30 })).s === 402);
+  ok("too expensive: refused", (await gen("other", { model: "pro", quality: "720p", duration: 30 })).s === 402);
 
   // admin changes
   const before = (await me("cred")).creditsLeft;
   await req("a", "POST", `/api/admin/users/${c1}/credits/adjust`, { amount: 500 }); ok("add 500", (await me("cred")).creditsLeft === before + 500);
   await req("a", "POST", `/api/admin/users/${c1}/credits/adjust`, { mode: "remove", amount: 200 }); ok("remove 200", (await me("cred")).creditsLeft === before + 300);
   ok("can't remove more than is left", (await req("a", "POST", `/api/admin/users/${c1}/credits/adjust`, { mode: "remove", amount: 99999 })).s === 400);
-  ok("give back works once", (await req("a", "POST", `/api/admin/videos/${started[1].d.id}/give-back`)).s === 200 && (await req("a", "POST", `/api/admin/videos/${started[1].d.id}/give-back`)).s === 400 && (await me("cred")).creditsLeft === before + 400);
+  ok("give back works once", (await req("a", "POST", `/api/admin/videos/${started[1].d.id}/give-back`)).s === 200 && (await req("a", "POST", `/api/admin/videos/${started[1].d.id}/give-back`)).s === 400 && (await me("cred")).creditsLeft === before + 350);
 
   // renew while one is still running: its refund belongs to the old week
   const late = await gen("cred", { prompt: "late [policy]", model: "studio", duration: 30 });
@@ -125,8 +125,8 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   const far = Date.now() + 20 * 864e5; await adj({ endsAt: far }); m = await me("cred"); ok("move the end date only", m.creditsEndAt === far && m.creditsLeft === 777, m);
   ok("past end date and fractions refused", (await adj({ endsAt: Date.now() - 1000 })).s === 400 && (await adj({ amount: 1.5 })).s === 400 && (await adj({ amount: -5 })).s === 400);
   const setRates = async (rates) => req("a", "PUT", "/api/admin/settings", { ...(await snap()).settings, rates });
-  ok("admin can price below cost: it's their call, not blocked", (await setRates({ pro: { "1080p": 19 } })).s === 200 && (await setRates({ picture: { image: 0 } })).s === 200);
-  await setRates({ pro: { "1080p": 20 }, picture: { image: 1 } });
+  ok("admin can price below cost: it's their call, not blocked", (await setRates({ pro: { "720p": 9 } })).s === 200 && (await setRates({ picture: { image: 0 } })).s === 200);
+  await setRates({ pro: { "720p": 10 }, picture: { image: 1 } });
   ok("negative or non-whole prices still refused", (await setRates({ studio: { "720p": -1 } })).s === 400 && (await setRates({ studio: { "720p": 2.5 } })).s === 400);
   const pr = await setRates({ studio: { "720p": 5 }, picture: { "1K": 3 } });
   ok("admin changes prices; logged", pr.d.settings.rates.studio["720p"] === 5 && pr.d.audit[0].detail.includes("Studio Video 720p price: 3 → 5"), pr.d.audit?.[0]);
