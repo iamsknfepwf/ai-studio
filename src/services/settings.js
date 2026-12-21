@@ -11,6 +11,9 @@ function complete(saved) {
   s.rates = Object.fromEntries(Object.entries(s.rates || {}).map(([id, r]) => [OLD_IDS[id] || id, r]));
   s.modelsOff = (s.modelsOff || []).map((id) => OLD_IDS[id] || id);
   s.site = fullSite(s.site); s.catalog = fullCatalog(s.catalog);
+  // Older settings kept the package length in whole days
+  if (saved?.packageDays != null && saved?.packageUnit == null) { s.packageAmount = saved.packageDays; s.packageUnit = "days"; }
+  delete s.packageDays;
   return s;
 }
 let settingsCache = null; // read often, changes rarely: keeps database requests low

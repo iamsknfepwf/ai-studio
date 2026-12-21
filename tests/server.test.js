@@ -34,12 +34,28 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   ok("bad amounts refused", (await week(c1, { credits: 0 })).s === 400 && (await week(c1, { credits: 1.5 })).s === 400 && (await week(c1, { usd: -1 })).s === 400);
   const w1 = await week(c1);
   let m = await me("cred");
-  ok("week: 12,000 credits, 7 days, 5 models", m.creditsLeft === 12000 && Math.abs(m.creditsEndAt - Date.now() - 7 * 864e5) < 5000 && m.models.length === 5, m);
+  const endOf = async (id) => (await snap()).users.find((u) => u.id === id).credits;
+  { const c = await endOf(c1); ok("week: 12,000 credits, exactly 7 days, 5 models", m.creditsLeft === 12000 && c.endsAt - c.startsAt === 7 * 864e5 && m.models.length === 5, { m, c }); }
+  ok("the customer gets no end time at all, only credits and a state", m.creditsState === "active" && !/endsAt|EndAt|startsAt|expire/i.test(JSON.stringify(m)), m);
   ok("double click on Start: one week, one sale", (await week(c1)).s === 409 && (await snap()).sales.filter((x) => x.userId === c1).length === 1);
   { const x = w1.d.sales.find((q) => q.userId === c1); ok("sale recorded at $300", x.usd === 300 && x.credits === 12000); }
-  m = await me("gift"); ok("new user can start with credits (50 for 3 days)", m.creditsLeft === 50 && Math.abs(m.creditsEndAt - Date.now() - 3 * 864e5) < 9000, m);
-  m = await me("other"); ok("user without credits: 0, clear refusal", m.creditsLeft === 0 && m.creditsEndAt === null && (await req("other", "POST", "/api/videos", { prompt: "hello", duration: 5 })).s === 402, m);
+  m = await me("gift"); { const c = await endOf(c3); ok("new user can start with credits (50 for 3 days)", m.creditsLeft === 50 && c.endsAt - c.startsAt === 3 * 864e5, { m, c }); }
+  m = await me("other"); ok("user without credits: 0, clear refusal", m.creditsLeft === 0 && m.creditsState === "none" && (await req("other", "POST", "/api/videos", { prompt: "hello", duration: 5 })).s === 402, m);
 
+  // how long credits last: any unit, counted from the moment it is saved, or an exact end time
+  {
+    const give = async (b) => { const n = "t" + Math.random().toString(36).slice(2, 8), id = await mk(n); const r = await req("a", "POST", `/api/admin/users/${id}/credits`, { credits: 100, usd: 0, ...b }); return { s: r.s, d: r.d, c: r.d.users?.find((u) => u.id === id)?.credits, n }; };
+    let g = await give({ amount: 24, unit: "hours" });
+    ok("ready option: 24 hours = exactly 86,400,000 ms from the moment it was saved", g.s === 200 && g.c.endsAt - g.c.startsAt === 24 * 3600e3 && g.c.length === "24 hours", g.c);
+    ok("activity log and sale say \"24 hours\" and the exact end in UTC", g.d.audit[0].detail.includes("100 credits for 24 hours · ends ") && g.d.audit[0].detail.includes(" UTC") && g.d.sales.at(-1).length === "24 hours", g.d.audit[0]);
+    g = await give({ amount: 90, unit: "minutes" }); ok("90 minutes", g.s === 200 && g.c.endsAt - g.c.startsAt === 90 * 60e3);
+    g = await give({ amount: 2, unit: "weeks" }); ok("2 weeks", g.s === 200 && g.c.endsAt - g.c.startsAt === 14 * 864e5);
+    g = await give({ amount: 1, unit: "months" });
+    { const s = new Date(g.c.startsAt), e = new Date(g.c.endsAt); ok("1 month = same day and time next month (calendar month)", g.s === 200 && e.getUTCHours() === s.getUTCHours() && e.getUTCMinutes() === s.getUTCMinutes() && e.getUTCSeconds() === s.getUTCSeconds() && (e.getUTCMonth() - s.getUTCMonth() + 12) % 12 === 1, { s, e }); }
+    const at = Date.now() + 5 * 3600e3 + 1234; g = await give({ endsAt: at }); ok("exact end time (to the millisecond)", g.s === 200 && g.c.endsAt === at, g.c);
+    ok("too short, too long, wrong unit, not a whole number: refused", (await give({ endsAt: Date.now() + 20e3 })).s === 400 && (await give({ amount: 3, unit: "years" })).s === 400 && (await give({ amount: 1.5, unit: "hours" })).s === 400 && (await give({ amount: 800, unit: "days" })).s === 400);
+    g = await give({ days: 2 }); ok("old forms with days still work", g.c.endsAt - g.c.startsAt === 2 * 864e5);
+  }
   const gen = (w, b) => req(w, "POST", "/api/videos", { prompt: "test prompt [ok]", ...b });
   const done = (id) => until(async () => { const v = (await snap()).videos.find((x) => x.id === id); return ["completed", "failed"].includes(v.status) && v; });
   const jobs = [
@@ -118,11 +134,13 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   s = await snap(); await req("a", "PUT", "/api/admin/settings", { ...s.settings, modelsOff: [] }); ok("admin turns it on again", (await me("cred")).models.includes("picture"));
   const legacySave = await req("a", "PUT", "/api/admin/settings", { paused: false, defaultAllowance: 10, lowBalanceAlert: 5000, creditsPerVideo: 180, keepMinutes: 60, autoRetries: 2 });
   ok("other settings keep the package", legacySave.d.settings.packageCredits === 12000 && Array.isArray(legacySave.d.settings.modelsOff));
+  ok("package length starts at 24 hours", legacySave.d.settings.packageAmount === 24 && legacySave.d.settings.packageUnit === "hours" && !("packageDays" in legacySave.d.settings), legacySave.d.settings);
+  { const r = await req("a", "PUT", "/api/admin/settings", { packageAmount: 3, packageUnit: "days" }); ok("package length can be any amount and unit", r.d.settings.packageAmount === 3 && r.d.settings.packageUnit === "days"); await req("a", "PUT", "/api/admin/settings", { packageAmount: 24, packageUnit: "hours" }); }
 
   // admin: everything else
   const adj = (b) => req("a", "POST", `/api/admin/users/${c1}/credits/adjust`, b), left0 = (await me("cred")).creditsLeft;
   await adj({ mode: "set", amount: 777 }); ok("set exactly 777", (await me("cred")).creditsLeft === 777);
-  const far = Date.now() + 20 * 864e5; await adj({ endsAt: far }); m = await me("cred"); ok("move the end date only", m.creditsEndAt === far && m.creditsLeft === 777, m);
+  const far = Date.now() + 20 * 864e5; await adj({ endsAt: far }); m = await me("cred"); ok("move the end date only", (await endOf(c1)).endsAt === far && m.creditsLeft === 777, m);
   ok("past end date and fractions refused", (await adj({ endsAt: Date.now() - 1000 })).s === 400 && (await adj({ amount: 1.5 })).s === 400 && (await adj({ amount: -5 })).s === 400);
   const setRates = async (rates) => req("a", "PUT", "/api/admin/settings", { ...(await snap()).settings, rates });
   ok("admin can price below cost: it's their call, not blocked", (await setRates({ pro: { "720p": 9 } })).s === 200 && (await setRates({ picture: { image: 0 } })).s === 200);

@@ -25,3 +25,8 @@
 .unsaved { margin-right: auto; font-size: 12.5px; color: var(--warn); visibility: hidden; } .save-bar.is-dirty .unsaved { visibility: visible; }
 .save-bar { position: sticky; bottom: 0; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 12px 0; background: linear-gradient(transparent, var(--bg) 35%); }
 @media (max-width: 720px) { .form-grid, .form-grid.g4 { grid-template-columns: 1fr; } }
+
+.dur-row { display: flex; gap: 8px; } .dur-row .field { flex: 1; min-width: 0; } .dur-row .select { width: 130px; }
+.setting .dur-row .field { width: 90px; flex: none; }
+details.exact { font-size: 12.5px; color: var(--muted); } details.exact summary { cursor: pointer; padding: 4px 0; } details.exact .field { margin-top: 6px; }
+.quick button.is-on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }

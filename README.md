@@ -84,6 +84,8 @@ at the owner's explicit request for full control.
 - The length must be chosen first, so the price is always known.
 - HappyWan also bills uploaded reference videos. `src/lib/media.js` measures them on the server; each is rounded up to a whole second.
 - When credits end nothing new can start; running ones finish. Renewing starts fresh, nothing rolls over.
+- How long credits last (`public/shared/duration.js`): any amount of minutes, hours, days, weeks or calendar months, or an exact end time; between 1 minute and 2 years. Counted from the moment the server saves it. All times are UTC milliseconds, so they mean the same moment in every country; the admin panel shows them in the admin's own time zone. Package default: 24 hours (Settings).
+- Customers never see an end time or a timer: `/api/me` sends only `creditsLeft` and `creditsState` (`none` / `active` / `ended`). At the end, `src/services/expiry.js` signals open pages so the balance drops to 0 at that moment, without a reload. The server's clock is what counts.
 - `muse:cost:<periodId>` holds what kie.ai really charged. If one generation costs more than its credits cover, that model switches itself off until the owner turns it on in Settings.
 
 ## Top-up planner

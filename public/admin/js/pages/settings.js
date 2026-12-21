@@ -1,5 +1,5 @@
 // Page: Settings. Generation, package, alerts, password and key.
-import { esc } from "../core/format.js";
+import { D, esc } from "../core/format.js";
 import { state } from "../core/state.js";
 import { charts } from "../ui/charts.js";
 
@@ -17,7 +17,7 @@ function renderSettings() {
     <section class="panel">
       <div class="panel-head"><div><h3>Default package</h3><p>Prefilled when assigning credits; also the basis for revenue and margin</p></div></div>
       <div class="setting"><div class="setting-text"><b>Credits</b></div><input class="field" id="setPkgCredits" type="number" min="1" value="${st.packageCredits}"></div>
-      <div class="setting"><div class="setting-text"><b>Valid for (days)</b></div><input class="field" id="setPkgDays" type="number" min="1" max="365" value="${st.packageDays}"></div>
+      <div class="setting"><div class="setting-text"><b>Credits last for</b><small>Counted from the moment you press Start</small></div><div class="dur-row"><input class="field" id="setPkgAmount" type="number" min="1" step="1" value="${st.packageAmount}" aria-label="How long"><select class="select" id="setPkgUnit" aria-label="Unit">${Object.keys(D.UNITS).map((k) => `<option value="${k}" ${st.packageUnit === k ? "selected" : ""}>${k}</option>`).join("")}</select></div></div>
       <div class="setting"><div class="setting-text"><b>Price (USD)</b></div><input class="field" id="setPkgUsd" type="number" min="0" step="0.01" value="${st.packageUsd}"></div>
     </section>
     <section class="panel">

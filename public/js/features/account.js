@@ -1,6 +1,6 @@
 // Sign in, sign out and the credits shown at the top.
-import { C, applyRates, applyCatalog, $, fmtDateTime, fmtN, fmtCredits } from "../core/format.js";
-import { creditsEnded, creditsLeft } from "../core/credits.js";
+import { C, applyRates, applyCatalog, $, fmtN, fmtCredits } from "../core/format.js";
+import { creditsLeft } from "../core/credits.js";
 import { applySite } from "../core/site.js";
 import { sendJSON } from "../core/api.js";
 import { M, state, els } from "../core/state.js";
@@ -26,9 +26,7 @@ async function refreshMe() {
 function applyPlan() {
   const me = state.me;
   els.balance.textContent = fmtCredits(creditsLeft());
-  const until = !me.creditsEndAt ? "No credits yet" : `${creditsEnded() ? "Credits ended on" : "Valid until"} ${fmtDateTime(me.creditsEndAt)}`;
-  $("#balance").title = `${fmtN(creditsLeft())} credits left. ${until}`;
-  $("#accPlan").textContent = until;
+  $("#balance").title = `${fmtN(creditsLeft())} credits left`;
   applyRates(me.rates); applyCatalog(me.catalog); applySite(me.site);
   // Redraw the controls only if the models or prices changed
   const models = me.models || ["studio"], key = models.join() + JSON.stringify([me.rates, me.catalog, me.site]);

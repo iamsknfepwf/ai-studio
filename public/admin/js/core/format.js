@@ -5,6 +5,9 @@ const ACTIVE = ["queued", "waiting", "queuing", "generating"];
 const DAY = 86400000;
 
 const { MODELS, BASE, applyRates, applyCatalog } = window.StudioModels;
+const D = window.StudioDuration;
+// A moment in the admin's own time zone, with the zone shown, e.g. "Mon 22 Dec, 16:57:03 GMT+5"
+const fmtWhen = (ms) => new Date(ms).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short" });
 const API_PER_CREDIT = StudioForecast.API_PER_CREDIT; // one customer credit covers at most this many kie.ai credits
 
 // ───────── helpers ─────────
@@ -64,4 +67,4 @@ const ICONS = {
   video: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3"/></svg>`,
 };
 
-export { C, DAY, MODELS, BASE, applyRates, applyCatalog, API_PER_CREDIT, modelOf, isImage, hasCredits, $, $$, esc, now, isActive, n0, money, compact, fmtDT, fmtDate, fmtTime, fmtDur, ago, dayKey, startOfDay, initials, avColor, toast, ICONS };
+export { D, fmtWhen, C, DAY, MODELS, BASE, applyRates, applyCatalog, API_PER_CREDIT, modelOf, isImage, hasCredits, $, $$, esc, now, isActive, n0, money, compact, fmtDT, fmtDate, fmtTime, fmtDur, ago, dayKey, startOfDay, initials, avColor, toast, ICONS };

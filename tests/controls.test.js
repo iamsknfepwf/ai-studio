@@ -169,6 +169,21 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
   ok("re-enabling live brings it straight back, same open page", true);
   await put({ paused: true, site: { pausedText: "Back at 8 pm" } }); await send("Page.reload"); await until(async () => (await txt("#modelLabel")) === "Dream Video · Best"); ok("a customer's own choice is remembered", true);
   await until(async () => (await txt("#balanceValue")) === "960 credits"); await type("#prompt", "hello there"); await click("#generateBtn"); await until(async () => /Back at 8 pm/.test(await txt("#toasts"))); ok("paused: customer sees the owner's words", true);
+  {
+    await put({ paused: false });
+    const annNow = (await snap()).users.find((u) => u.name === "Ann").id;
+    await click("#avatar"); const menu = await txt("#accountMenu"), tip = await ev("document.getElementById('balance').title"); await click("#avatar");
+    ok("customer sees no end date, time or timer: account menu, balance, price line", !/until|valid|ends?\b|expire|\d+h|GMT|UTC|\d{1,2}:\d{2}/i.test(menu + " " + tip + " " + await txt("#estimate")), { menu, tip });
+    const endAt = Date.now() + 3000;
+    await req("a", "POST", `/api/admin/users/${annNow}/credits/adjust`, { endsAt: endAt });
+    ok("before the end: credits still there", (await txt("#balanceValue")) === "960 credits");
+    await until(async () => (await txt("#balanceValue")) === "0 credits", 8000);
+    const late = Date.now() - endAt;
+    ok(`at the end the open page drops to 0 by itself, no reload (${late} ms after the end)`, late >= 0 && late < 1500, late);
+    ok("price line just says there are no credits left", /No credits left/.test(await txt("#estimate")) && !/expire|until|\d+h/i.test(await txt("#estimate")), await txt("#estimate"));
+    await type("#prompt", "after the end"); await click("#generateBtn"); await until(async () => /No credits left|Not enough credits/.test(await txt("#toasts")));
+    ok("and nothing can be started any more", !(await snap()).videos.some((v) => v.prompt === "after the end"));
+  }
   await send("Page.navigate", { url: B + "/admin/#/site" }); await until(() => ev(`!!document.getElementById('siteOriginal')`)); await click("#siteOriginal"); await click("#saveSite"); await until(async () => (await snap()).settings.site.name === "Studio"); ok("original texts come back with one button", (await snap()).settings.site.ideas.length === 4 && (await snap()).settings.catalog.studio.name === "Dream Video");
   ok("no page errors", !errs.length, errs);
   console.log(bad ? bad + " FAILED" : "all control tests passed"); stop(bad ? 1 : 0);

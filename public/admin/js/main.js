@@ -1,5 +1,5 @@
 // Sign in, live refresh and start.
-import { C, $, esc, ICONS } from "./core/format.js";
+import { C, D, $, esc, ICONS } from "./core/format.js";
 import { state } from "./core/state.js";
 import { sidebarStatus, rerender, route } from "./router.js";
 import "./actions.js";
@@ -27,6 +27,8 @@ $("#adminSignOut").addEventListener("click", async () => {
   await fetch(`${C.apiBase}/admin/logout`, { method: "POST", credentials: "include" }).catch(() => {});
   location.reload();
 });
+// Countdowns (admin only): every element with data-left="<end time>" ticks each second
+setInterval(() => { for (const el of document.querySelectorAll("[data-left]")) el.textContent = D.timeLeft(Number(el.dataset.left) - Date.now()) + (Number(el.dataset.left) > Date.now() ? " left" : ""); }, 1000);
 let live = false;
 function startLive() {
   if (live) return; live = true;

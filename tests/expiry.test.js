@@ -31,12 +31,21 @@ const req = async (w, m, p, b) => { const r = await fetch(B + p, { method: m, he
   shift = 86400000 - 1500; // just before the end
   const last = await g("last one [ok]"); ok("just before the end: starts", last.s === 200, last);
   await sleep(1600);
-  const me = (await req("u", "GET", "/api/me")).d; ok("after 24:00: credits are gone", me.creditsExpired && me.creditsLeft === 0, me);
-  const no = await g("too late [ok]"); ok("after the end: refused", no.s === 402 && /expired/.test(no.d.error), no);
+  const me = (await req("u", "GET", "/api/me")).d; ok("after 24:00: credits are gone", me.creditsState === "ended" && me.creditsLeft === 0, me);
+  const no = await g("too late [ok]"); ok("after the end: refused, without saying when they ended", no.s === 402 && no.d.error === "No credits left", no);
   for (let i = 0; i < 60; i++) { const v = (await req("u", "GET", "/api/videos")).d.videos[0]; if (v.status === "completed") break; await sleep(250); }
   const v = (await req("u", "GET", "/api/videos")).d.videos; ok("the one already running still finishes", v.length === 1 && v[0].status === "completed", v);
   ok("no give-back after the week", (await req("a", "POST", `/api/admin/videos/${v[0].id}/give-back`)).s === 400);
   await req("a", "POST", `/api/admin/users/${id}/credits`, { credits: 12000, days: 7, usd: 300 });
   ok("renewed: exactly 12,000", (await req("u", "GET", "/api/me")).d.creditsLeft === 12000);
+  // 24 hours to the millisecond: 1 ms before the end they are there, at the end they are gone
+  {
+    const id2 = (await req("a", "POST", "/api/admin/users", { name: "H", email: "h@t.co", password: "secret1" })).d.users.find((u) => u.email === "h@t.co").id;
+    await req("h", "POST", "/api/login", { email: "h@t.co", password: "secret1" });
+    const r = await req("a", "POST", `/api/admin/users/${id2}/credits`, { credits: 500, amount: 24, unit: "hours", usd: 0 });
+    const c = r.d.users.find((u) => u.id === id2).credits, realNow = () => Date.now() - shift; // Date.now() itself is the moved clock
+    shift = c.endsAt - realNow() - 300; ok("24 hours later minus 0.3 s: still 500", (await req("h", "GET", "/api/me")).d.creditsLeft === 500);
+    shift = c.endsAt - realNow(); ok("exactly 24 hours later: 0, nothing can start", (await req("h", "GET", "/api/me")).d.creditsLeft === 0 && (await req("h", "POST", "/api/videos", { prompt: "x [ok]", model: "studio", duration: 4 })).s === 402);
+  }
   console.log(bad ? bad + " FAILED" : "all expiry tests passed"); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error("TEST ERROR", e); process.exit(1); });

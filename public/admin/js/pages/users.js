@@ -1,5 +1,5 @@
 // Page: Users.
-import { hasCredits, esc, n0, fmtDT, fmtDate, ago, ICONS } from "../core/format.js";
+import { D, fmtWhen, hasCredits, esc, n0, fmtDT, ago, ICONS } from "../core/format.js";
 import { state, stats, userStats } from "../core/state.js";
 import { charts } from "../ui/charts.js";
 import { userCell, tile } from "../ui/parts.js";
@@ -15,7 +15,7 @@ function usersTable(list) {
       const us = userStats(u.id);
       return `<tr class="clickable" data-user="${esc(u.id)}">
         <td>${userCell(u)}</td>
-        <td class="num"><span class="big-num">${n0(u.credits?.left)}</span><br><small class="dim">${u.credits ? (u.credits.expired ? "ended" : `until ${esc(fmtDate(u.credits.endsAt))}`) : "no credits yet"}</small></td>
+        <td class="num"><span class="big-num">${n0(u.credits?.left)}</span><br><small class="dim">${u.credits ? (u.credits.expired ? `ended ${esc(fmtWhen(u.credits.endsAt))}` : `<span data-left="${u.credits.endsAt}">${esc(D.timeLeft(u.credits.endsAt - Date.now()))} left</span>`) : "no credits yet"}</small></td>
         <td class="num">${n0(us.ok)}</td>
         <td class="num">${us.failed ? n0(us.failed) : `<span class="dim">0</span>`}</td>
         <td class="num">${us.active ? n0(us.active) : `<span class="dim">0</span>`}</td>

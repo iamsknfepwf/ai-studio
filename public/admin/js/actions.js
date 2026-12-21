@@ -89,7 +89,7 @@ document.addEventListener("click", async (e) => {
   if (id === "exportCsv") exportCsv();
   if (id === "saveSettings") {
     const s = { leadDays: Math.max(0, parseInt($("#setLead").value, 10) || 0), paused: $("#setPaused").checked, lowBalanceAlert: Math.max(0, parseInt($("#setLow").value, 10) || 0), keepMinutes: Math.max(5, parseInt($("#setKeep").value, 10) || 60), autoRetries: Math.min(5, Math.max(0, parseInt($("#setRetries").value, 10) || 0)) };
-    Object.assign(s, { packageCredits: parseInt($("#setPkgCredits").value, 10), packageDays: parseInt($("#setPkgDays").value, 10), packageUsd: parseFloat($("#setPkgUsd").value) || 0 });
+    Object.assign(s, { packageCredits: parseInt($("#setPkgCredits").value, 10), packageAmount: parseInt($("#setPkgAmount").value, 10), packageUnit: $("#setPkgUnit").value, packageUsd: parseFloat($("#setPkgUsd").value) || 0 });
     save(s, "Settings saved");
   }
 });

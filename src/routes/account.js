@@ -24,7 +24,7 @@ router.get("/me", requireUser, wrap(async (req, res) => {
   const [s, c] = await Promise.all([settings(), creditState(req.user.id)]);
   res.json({
     name: req.user.name, email: req.user.email, paused: s.paused, keepMinutes: s.keepMinutes,
-    creditsLeft: c?.left || 0, creditsTotal: c?.credits || 0, creditsEndAt: c?.endsAt || null, creditsExpired: !!c?.expired,
+    creditsLeft: c?.left || 0, creditsState: !c ? "none" : c.expired ? "ended" : "active", // no end time: customers don't see one
     models: Object.keys(MODELS).filter((m) => !s.modelsOff.includes(m)), rates: getRates(),
     catalog: s.catalog, defaultModel: s.defaultModel, site: s.site,
   });

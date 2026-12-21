@@ -13,7 +13,7 @@ import { refreshMe } from "./account.js";
 function updateEstimate() {
   if (!state.me) { els.estimate.innerHTML = ""; return; }
   const p = price(), left = creditsLeft(), q = M.qualities.find((x) => x.id === state.quality);
-  const warn = creditsEnded() ? "Credits ended" : !state.me.creditsEndAt ? "No credits yet" : "";
+  const warn = creditsEnded() ? "No credits left" : state.me.creditsState === "none" ? "No credits yet" : "";
   const html = (warn ? `<span class="est-warn">${warn}</span>` : "") + `<span class="est-cost${p.credits > left ? " short" : ""}">Costs <b>${fmtCredits(p.credits)}</b></span>`;
   if (els.estimate.innerHTML !== html) els.estimate.innerHTML = html; // only redraw (and animate) when it really changes
   els.estimate.title = (M.kind === "image"

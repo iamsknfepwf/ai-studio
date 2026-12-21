@@ -77,7 +77,7 @@ router.post("/videos", requireUser, wrap(async (req, res) => {
   // The customer agreed to the price on screen; never charge a different one.
   if (b.credits != null && Number(b.credits) !== price.credits) throw httpErr(400, `The price is ${price.credits} credits. Please check it and press Generate again`);
   const c = await creditState(req.user.id, period);
-  if (c.expired) throw httpErr(402, "Your credits have expired");
+  if (c.expired) throw httpErr(402, "No credits left");
   if (c.left < price.credits) throw httpErr(402, `Not enough credits: this needs ${price.credits}, you have ${c.left}`);
 
   if (!(await store.claim("create:" + id, 120))) throw httpErr(409, "This video is already being started");

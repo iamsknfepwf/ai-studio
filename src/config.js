@@ -11,7 +11,7 @@ const DEFAULT_SETTINGS = {
   leadDays: 3,     // ask for a top-up this many days before credits run out
   autoRetries: 2,  // how often a failed, uncharged video is started again by itself
   keepMinutes: 60, // how long a finished video stays playable/downloadable for the user
-  packageCredits: 12000, packageDays: 7, packageUsd: 300, // pre-filled when giving credits
+  packageCredits: 12000, packageAmount: 24, packageUnit: "hours", packageUsd: 300, // pre-filled when giving credits
   rates: {},       // prices changed in admin (empty = the defaults in public/models.js)
   defaultModel: "studio", // picked for new customers
   modelsOff: [],   // models customers can't use right now (also switched off by itself if a price jumps)

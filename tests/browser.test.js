@@ -32,7 +32,13 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
   await ev(`document.getElementById('authPass').value='adm';document.querySelector('.auth-btn').click()`);
   await until(() => ev(`!!document.querySelector('tr[data-user="${id}"]')`)); await click(`tr[data-user="${id}"]`); ok("no 'videos left' anywhere for users", !/videos? (left|plan|to start)/i.test(await txt("body"))); await click(`#drawerBody [data-week]`);
   const prev = await txt("#wkPreview"); ok("admin preview: $120 cost, at least $180 profit", /120\.00/.test(prev) && /180\.00/.test(prev), prev); await shot("cr-admin-week.png");
+  ok("ready buttons for how long, 24 hours is the default and already picked", /24 hours/.test(await txt("#wkPresets")) && await ev("document.querySelector('#wkPresets [data-dur=\"24|hours\"]').classList.contains('is-on')"));
+  ok("preview shows the exact end in the admin's own time zone", /Ends .+ · in (24h 0m|23h 59m) · counted from the moment you press the button/.test(await txt("#wkEnds")), await txt("#wkEnds"));
+  await click('#wkPresets [data-dur="7|days"]'); ok("clicking a ready button changes it (7 days)", /in (7d 0h|6d 23h)/.test(await txt("#wkEnds")) && (await ev("document.getElementById('wkUnit').value")) === "days", await txt("#wkEnds"));
+  await click('#wkPresets [data-dur="24|hours"]');
   await click("#dialogForm [type=submit]"); await until(async () => /12,000/.test(await txt("#drawerBody"))); ok("week started from the admin page", true);
+  { const c = (await req("a", "GET", "/api/admin/snapshot")).d.users.find((u) => u.id === id).credits; ok("saved as exactly 24 hours from the moment Start was pressed", c.endsAt - c.startsAt === 24 * 3600e3 && c.length === "24 hours", c); }
+  ok("admin sees a ticking countdown for this customer", /23h 59m left/.test(await txt("#drawerBody")), await txt("#drawerBody"));
 
   // customer
   const login = async (e) => { await send("Page.navigate", { url: B + "/" }); await until(() => ev(`!document.getElementById('auth').hidden`)); await ev(`document.getElementById('authEmail').value='${e}';document.getElementById('authPass').value='secret1';document.querySelector('.auth-btn').click()`); };

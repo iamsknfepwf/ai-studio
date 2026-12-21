@@ -1,5 +1,5 @@
 // Pop-up forms: give credits, change credits, add user, password, top-up.
-import { API_PER_CREDIT, hasCredits, $, $$, esc, n0, money, fmtDT, toast } from "../core/format.js";
+import { D, fmtWhen, API_PER_CREDIT, hasCredits, $, $$, esc, n0, money, fmtDT, toast } from "../core/format.js";
 import { state, stats } from "../core/state.js";
 import { rerender } from "../router.js";
 
@@ -16,8 +16,34 @@ function openDialog(html, onSubmit) {
   };
   setTimeout(() => form.querySelector("input:not([type=hidden]), select")?.focus(), 30);
 }
-function closeDialog() { $("#dialog").hidden = true; $("#dialogForm").innerHTML = ""; }
+function closeDialog() { $("#dialog").hidden = true; $("#dialogForm").innerHTML = ""; clearInterval(tick); }
+let tick = null;
 $("#dialog").addEventListener("click", (e) => { if (e.target.closest("[data-close]")) closeDialog(); });
+
+// "How long": ready buttons, amount + unit, or an exact end in the admin's own time zone.
+// The preview shows when they end if you press the button now; the server counts from the moment it saves.
+const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+function durationFields(p, amount, unit) {
+  return `<div class="form-row"><label for="${p}Amount">Credits last for</label>
+      <div class="quick" id="${p}Presets">${D.PRESETS.map(([a, u]) => `<button type="button" data-dur="${a}|${u}">${D.describe(a, u)}</button>`).join("")}</div>
+      <div class="dur-row"><input class="field" id="${p}Amount" name="amount" type="number" min="1" step="1" value="${amount}"><select class="select" id="${p}Unit" name="unit" aria-label="Unit">${Object.keys(D.UNITS).map((k) => `<option value="${k}" ${k === unit ? "selected" : ""}>${k}</option>`).join("")}</select></div>
+      <details class="exact" id="${p}Exact"><summary>Or choose an exact end date and time</summary><input class="field" id="${p}End" name="endsAt" type="datetime-local" step="1"><small>Your time zone: ${esc(zone())}</small></details></div>
+    <div class="preview-line" id="${p}Ends"></div>`;
+}
+function wireDuration(p) {
+  const amt = $("#" + p + "Amount"), unit = $("#" + p + "Unit"), end = $("#" + p + "End");
+  const ends = () => end.value ? new Date(end.value).getTime() : D.addDuration(Date.now(), Math.max(1, parseInt(amt.value, 10) || 1), unit.value);
+  const show = () => {
+    const e = ends(), ms = e - Date.now(), bad = !(ms >= D.MIN_MS && ms <= D.MAX_MS);
+    $$(`#${p}Presets button`).forEach((b) => b.classList.toggle("is-on", !end.value && b.dataset.dur === `${amt.value}|${unit.value}`));
+    $("#" + p + "Ends").innerHTML = bad ? `<b style="color:var(--danger)">Must end between 1 minute and 2 years from now</b>` : `Ends <b>${esc(fmtWhen(e))}</b> · in ${esc(D.timeLeft(ms))} · counted from the moment you press the button`;
+  };
+  $("#" + p + "Presets").addEventListener("click", (e) => { const b = e.target.closest("[data-dur]"); if (!b) return; const [a, u] = b.dataset.dur.split("|"); amt.value = a; unit.value = u; end.value = ""; $("#" + p + "Exact").open = false; show(); });
+  [amt, unit, end].forEach((x) => x.addEventListener("input", show)); unit.addEventListener("change", show);
+  clearInterval(tick); tick = setInterval(show, 1000); show();
+}
+// What the server gets: an exact end if one was chosen, else amount + unit
+const readDuration = (fd) => fd.get("endsAt") ? { endsAt: new Date(fd.get("endsAt")).getTime() } : { amount: Number(fd.get("amount")), unit: String(fd.get("unit")) };
 
 function weekDialog(uid) {
   const u = state.data.users.find((x) => x.id === uid); if (!u) return;
@@ -26,13 +52,13 @@ function weekDialog(uid) {
     <h3>${u.credits ? "Renew" : "Give"} credits: ${esc(u.name)}</h3>
     <p>${hasCredits(u) && u.credits.left ? `<b>The ${n0(u.credits.left)} credits they have left will be lost</b>: this starts fresh now. To keep them, use "Change credits" instead.` : "They start now."}</p>
     <div class="form-row"><label for="wkCredits">Credits</label><input class="field" id="wkCredits" name="credits" type="number" min="1" max="1000000" step="1" required value="${st.packageCredits}"></div>
-    <div class="form-row"><label for="wkDays">Valid for (days)</label><input class="field" id="wkDays" name="days" type="number" min="1" max="365" step="1" required value="${st.packageDays}"></div>
+    ${durationFields("wk", st.packageAmount, st.packageUnit)}
     <div class="form-row"><label for="wkUsd">Amount paid (USD)</label><input class="field" id="wkUsd" name="usd" type="number" min="0" step="0.01" required value="${st.packageUsd}"></div>
     <div class="preview-line" id="wkPreview"></div>
     <div class="form-row"><label for="wkNote">Note (optional)</label><input class="field" id="wkNote" name="note" maxlength="140"></div>
     <div class="form-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn primary">Start now</button></div>`,
     async (fd) => {
-      state.data = await state.api.startCredits(uid, { credits: Number(fd.get("credits")), days: Number(fd.get("days")), usd: parseFloat(fd.get("usd")), note: String(fd.get("note") || "").trim() });
+      state.data = await state.api.startCredits(uid, { credits: Number(fd.get("credits")), ...readDuration(fd), usd: parseFloat(fd.get("usd")), note: String(fd.get("note") || "").trim() });
       toast(`${u.name} has ${n0(fd.get("credits"))} credits`, "ok"); rerender();
     });
   const upd = () => {
@@ -40,8 +66,9 @@ function weekDialog(uid) {
     $("#wkPreview").innerHTML = `Costs you at most <b>${money(cost)}</b> (${n0(c * API_PER_CREDIT)} kie.ai credits) · profit at least <b${paid < cost ? ' style="color:var(--danger)"' : ""}>${money(paid - cost)}</b>`;
   };
   ["wkCredits", "wkUsd"].forEach((id) => $("#" + id).addEventListener("input", upd)); upd();
+  wireDuration("wk");
 }
-const forInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+const forInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 19);
 function adjustDialog(uid) {
   const u = state.data.users.find((x) => x.id === uid); if (!u?.credits) return;
   const c = u.credits, real = Math.max(0, c.credits - c.used), end0 = forInput(c.endsAt);
@@ -52,7 +79,8 @@ function adjustDialog(uid) {
     <div class="form-row"><label for="adAmt">Credits</label><input class="field" id="adAmt" name="amount" type="number" step="1" min="0" max="1000000" placeholder="leave empty to change only the date">
       <div class="quick">${[100, 500, 1000, 5000, 12000].map((n) => `<button type="button" data-q="${n}">${n0(n)}</button>`).join("")}</div></div>
     <div class="preview-line" id="adPreview"></div>
-    <div class="form-row"><label for="adEnd">Valid until</label><input class="field" id="adEnd" name="end" type="datetime-local" required value="${end0}"></div>
+    <div class="form-row"><label for="adEnd">Ends (your time zone: ${esc(zone())})</label><input class="field" id="adEnd" name="end" type="datetime-local" step="1" required value="${end0}">
+      <div class="quick" id="adEndQuick"><button type="button" data-from="end" data-add="3600000">+1 hour</button><button type="button" data-from="end" data-add="86400000">+24 hours</button><button type="button" data-from="now" data-add="86400000">24 hours from now</button><button type="button" data-from="now" data-add="60000">End in 1 minute</button></div><small id="adEndLeft"></small></div>
     <div class="form-row"><label for="adNote">Note (optional)</label><input class="field" id="adNote" name="note" maxlength="140"></div>
     <div class="form-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn primary">Save</button></div>`,
     async (fd) => {
@@ -70,6 +98,9 @@ function adjustDialog(uid) {
   $("#adMode").addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (!b) return; $$("#adMode button").forEach((x) => x.classList.toggle("is-on", x === b)); mode.value = b.dataset.v; upd(); });
   form.querySelector(".quick").addEventListener("click", (e) => { const q = e.target.closest("[data-q]"); if (q) { amt.value = q.dataset.q; upd(); } });
   amt.addEventListener("input", upd); upd();
+  const endIn = $("#adEnd"), left = () => { const e = new Date(endIn.value).getTime(); $("#adEndLeft").textContent = Number.isFinite(e) ? (e > Date.now() ? `Ends ${fmtWhen(e)} · in ${D.timeLeft(e - Date.now())}` : "That moment has already passed") : ""; };
+  $("#adEndQuick").addEventListener("click", (e) => { const b = e.target.closest("[data-add]"); if (!b) return; const base = b.dataset.from === "now" ? Date.now() : Math.max(Date.now(), new Date(endIn.value).getTime() || c.endsAt); endIn.value = forInput(base + Number(b.dataset.add)); left(); });
+  endIn.addEventListener("input", left); clearInterval(tick); tick = setInterval(left, 1000); left();
 }
 function addUserDialog() {
   openDialog(`
@@ -78,13 +109,14 @@ function addUserDialog() {
     <div class="form-row"><label for="nuEmail">Email</label><input class="field" id="nuEmail" name="email" type="email" required maxlength="120"></div>
     <div class="form-row"><label for="nuPass">Password</label><input class="field" id="nuPass" name="password" type="text" minlength="6" required value="${esc(randomPassword())}"><small>They sign in with their email and this password. Send it to them.</small></div>
     <div class="form-row"><label for="nuCredits">Credits (0 = none yet)</label><input class="field" id="nuCredits" name="credits" type="number" min="0" max="1000000" step="1" value="0" required><small>Your package: ${n0(state.data.settings.packageCredits)}</small></div>
-    <div class="form-row"><label for="nuDays">Valid for (days)</label><input class="field" id="nuDays" name="days" type="number" min="1" max="365" step="1" value="${state.data.settings.packageDays}" required></div>
+    ${durationFields("nu", state.data.settings.packageAmount, state.data.settings.packageUnit)}
     <div class="form-row"><label for="nuUsd">Amount paid (USD)</label><input class="field" id="nuUsd" name="usd" type="number" min="0" step="0.01" value="0" required></div>
     <div class="form-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn primary">Add user</button></div>`,
     async (fd) => {
-      state.data = await state.api.addUser({ name: String(fd.get("name")).trim(), email: String(fd.get("email")).trim(), password: String(fd.get("password")), credits: Number(fd.get("credits")), days: Number(fd.get("days")), usd: parseFloat(fd.get("usd")) });
+      state.data = await state.api.addUser({ name: String(fd.get("name")).trim(), email: String(fd.get("email")).trim(), password: String(fd.get("password")), credits: Number(fd.get("credits")), ...readDuration(fd), usd: parseFloat(fd.get("usd")) });
       toast("User added", "ok"); rerender();
     });
+  wireDuration("nu");
 }
 function randomPassword() {
   const chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";

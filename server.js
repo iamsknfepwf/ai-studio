@@ -17,6 +17,7 @@ const { PORT } = require("./src/config");
 const { refreshBalance, startBalanceChecks } = require("./src/services/balance");
 const { startTracker } = require("./src/services/tracker");
 const { loadKieKey } = require("./src/services/kieKey");
+const { scheduleExpiry } = require("./src/services/expiry");
 
 loadKieKey().catch((e) => console.error("[kie key]", e.message)).then(() => app.listen(PORT, () => {
   console.log(`Studio running on http://localhost:${PORT} · store: ${store.kind} · kie: ${kie.configured() ? (kie.isMock() ? "MOCK" : "configured") : "MISSING"}`);
@@ -24,5 +25,6 @@ loadKieKey().catch((e) => console.error("[kie key]", e.message)).then(() => app.
   refreshBalance().catch((e) => console.error("[balance]", e.message));
   startBalanceChecks();
   startTracker();
+  scheduleExpiry().catch((e) => console.error("[expiry]", e.message));
   setInterval(() => loadKieKey().catch(() => {}), 60000).unref(); // only does something if the first try failed
 }));
