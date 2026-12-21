@@ -1,5 +1,5 @@
 // Side panel with one video or one user.
-import { D, fmtWhen, C, DAY, API_PER_CREDIT, modelOf, isImage, hasCredits, $, esc, now, isActive, n0, money, fmtDT, fmtDate, fmtTime, fmtDur, ICONS } from "../core/format.js";
+import { D, fmtWhen, serverNow, C, DAY, API_PER_CREDIT, modelOf, isImage, hasCredits, $, esc, now, isActive, n0, money, fmtDT, fmtDate, fmtTime, fmtDur, ICONS } from "../core/format.js";
 import { state, stats, userStats, removedName } from "../core/state.js";
 import { statusBadge, userCell, endAt, tile } from "./parts.js";
 
@@ -79,7 +79,7 @@ function showUser(id) {
   openDrawer(`
     <div class="d-head">${userCell(u)}${u.status === "blocked" ? `<span class="st blocked" style="align-self:flex-start"><i></i>Blocked</span>` : ""}</div>
     <div class="grid g-2">
-      ${tile("Credits left", `<span class="big-num" style="font-size:28px">${n0(u.credits?.left)}</span>`, u.credits ? (u.credits.expired ? `ended ${esc(fmtWhen(u.credits.endsAt))}` : `ends ${esc(fmtWhen(u.credits.endsAt))} · <b data-left="${u.credits.endsAt}">${esc(D.timeLeft(u.credits.endsAt - Date.now()))} left</b>`) : "no credits yet")}
+      ${tile("Credits left", `<span class="big-num" style="font-size:28px">${n0(u.credits?.left)}</span>`, u.credits ? (u.credits.expired ? `ended ${esc(fmtWhen(u.credits.endsAt))}` : `ends ${esc(fmtWhen(u.credits.endsAt))} · <b data-left="${u.credits.endsAt}">${esc(D.timeLeft(u.credits.endsAt - serverNow()))} left</b>`) : "no credits yet")}
       ${tile("Made", n0(us.ok), `${us.failed} failed · ${us.active} in progress`)}
     </div>
     <div class="d-actions">

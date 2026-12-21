@@ -1,5 +1,5 @@
 // Every request to the admin API.
-import { C } from "./format.js";
+import { C, setServerClock } from "./format.js";
 
 // ═════════ Data layer ═════════
 // Endpoints: ../README.md (Admin API).
@@ -17,7 +17,11 @@ async function getRetry(path, tries = 4) {
   }
 }
 const httpApi = {
-  load() { return getRetry("/admin/snapshot"); },
+  async load() {
+    const t0 = Date.now(), d = await getRetry("/admin/snapshot");
+    setServerClock(d.serverNow - (t0 + Date.now()) / 2);
+    return d;
+  },
   // Changes (add credits, top-ups…) are NOT repeated automatically: they could apply twice.
   setPassword(id, password) { return this.call("POST", `/users/${id}/password`, { password }); },
   async call(method, path, body) {

@@ -1,5 +1,5 @@
 // Pop-up forms: give credits, change credits, add user, password, top-up.
-import { D, fmtWhen, API_PER_CREDIT, hasCredits, $, $$, esc, n0, money, fmtDT, toast } from "../core/format.js";
+import { D, fmtWhen, serverNow, clockSkewMs, API_PER_CREDIT, hasCredits, $, $$, esc, n0, money, fmtDT, toast } from "../core/format.js";
 import { state, stats } from "../core/state.js";
 import { rerender } from "../router.js";
 
@@ -23,6 +23,8 @@ $("#dialog").addEventListener("click", (e) => { if (e.target.closest("[data-clos
 // "How long": ready buttons, amount + unit, or an exact end in the admin's own time zone.
 // The preview shows when they end if you press the button now; the server counts from the moment it saves.
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+// Shown only when this computer's clock is more than 5 s off; all times here already use the server's clock.
+const clockNote = () => Math.abs(clockSkewMs()) > 5000 ? `<br><small style="color:var(--warn)">Your computer's clock is ${D.timeLeft(Math.abs(clockSkewMs()))} ${clockSkewMs() < 0 ? "fast" : "slow"}. Times here use the server's correct clock.</small>` : "";
 function durationFields(p, amount, unit) {
   return `<div class="form-row"><label for="${p}Amount">Credits last for</label>
       <div class="quick" id="${p}Presets">${D.PRESETS.map(([a, u]) => `<button type="button" data-dur="${a}|${u}">${D.describe(a, u)}</button>`).join("")}</div>
@@ -32,11 +34,11 @@ function durationFields(p, amount, unit) {
 }
 function wireDuration(p) {
   const amt = $("#" + p + "Amount"), unit = $("#" + p + "Unit"), end = $("#" + p + "End");
-  const ends = () => end.value ? new Date(end.value).getTime() : D.addDuration(Date.now(), Math.max(1, parseInt(amt.value, 10) || 1), unit.value);
+  const ends = () => end.value ? new Date(end.value).getTime() : D.addDuration(serverNow(), Math.max(1, parseInt(amt.value, 10) || 1), unit.value);
   const show = () => {
-    const e = ends(), ms = e - Date.now(), bad = !(ms >= D.MIN_MS && ms <= D.MAX_MS);
+    const e = ends(), ms = e - serverNow(), bad = !(ms >= D.MIN_MS && ms <= D.MAX_MS);
     $$(`#${p}Presets button`).forEach((b) => b.classList.toggle("is-on", !end.value && b.dataset.dur === `${amt.value}|${unit.value}`));
-    $("#" + p + "Ends").innerHTML = bad ? `<b style="color:var(--danger)">Must end between 1 minute and 2 years from now</b>` : `Ends <b>${esc(fmtWhen(e))}</b> · in ${esc(D.timeLeft(ms))} · counted from the moment you press the button`;
+    $("#" + p + "Ends").innerHTML = bad ? `<b style="color:var(--danger)">Must end between 1 minute and 2 years from now</b>` : `Ends <b>${esc(fmtWhen(e))}</b> · in ${esc(D.timeLeft(ms))} · counted from the moment you press the button` + clockNote();
   };
   $("#" + p + "Presets").addEventListener("click", (e) => { const b = e.target.closest("[data-dur]"); if (!b) return; const [a, u] = b.dataset.dur.split("|"); amt.value = a; unit.value = u; end.value = ""; $("#" + p + "Exact").open = false; show(); });
   [amt, unit, end].forEach((x) => x.addEventListener("input", show)); unit.addEventListener("change", show);
@@ -98,8 +100,8 @@ function adjustDialog(uid) {
   $("#adMode").addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (!b) return; $$("#adMode button").forEach((x) => x.classList.toggle("is-on", x === b)); mode.value = b.dataset.v; upd(); });
   form.querySelector(".quick").addEventListener("click", (e) => { const q = e.target.closest("[data-q]"); if (q) { amt.value = q.dataset.q; upd(); } });
   amt.addEventListener("input", upd); upd();
-  const endIn = $("#adEnd"), left = () => { const e = new Date(endIn.value).getTime(); $("#adEndLeft").textContent = Number.isFinite(e) ? (e > Date.now() ? `Ends ${fmtWhen(e)} · in ${D.timeLeft(e - Date.now())}` : "That moment has already passed") : ""; };
-  $("#adEndQuick").addEventListener("click", (e) => { const b = e.target.closest("[data-add]"); if (!b) return; const base = b.dataset.from === "now" ? Date.now() : Math.max(Date.now(), new Date(endIn.value).getTime() || c.endsAt); endIn.value = forInput(base + Number(b.dataset.add)); left(); });
+  const endIn = $("#adEnd"), left = () => { const e = new Date(endIn.value).getTime(); $("#adEndLeft").textContent = Number.isFinite(e) ? (e > serverNow() ? `Ends ${fmtWhen(e)} · in ${D.timeLeft(e - serverNow())}` : "That moment has already passed") : ""; };
+  $("#adEndQuick").addEventListener("click", (e) => { const b = e.target.closest("[data-add]"); if (!b) return; const base = b.dataset.from === "now" ? serverNow() : Math.max(serverNow(), new Date(endIn.value).getTime() || c.endsAt); endIn.value = forInput(base + Number(b.dataset.add)); left(); });
   endIn.addEventListener("input", left); clearInterval(tick); tick = setInterval(left, 1000); left();
 }
 function addUserDialog() {

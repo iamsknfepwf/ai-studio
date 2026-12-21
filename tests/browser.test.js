@@ -85,6 +85,16 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
   await ev("document.querySelector('[data-rate=\"pro|720p\"]').value = 1; document.getElementById('saveModels').click()"); await until(async () => /Changes published/.test(await txt("#toasts"))); ok("admin can set a price below cost — it's their business decision, not blocked", (await req("a", "GET", "/api/admin/snapshot")).d.settings.rates.pro["720p"] === 1);
   await ev("document.querySelector('[data-rate=\"pro|720p\"]').value = 10; document.getElementById('saveModels').click()"); await until(async () => (await req("a", "GET", "/api/admin/snapshot")).d.settings.rates.pro["720p"] === 10);
   await send("Page.navigate", { url: B + "/" }); await until(async () => /Costs|No credits/.test(await txt("#estimate"))); await click("#modelBtn"); const mp = await txt("#modelPop"); ok("customer page shows the new price, HappyWan gone", /4 \/ sec/.test(mp) && !/HappyWan/.test(mp), mp);
+  // the admin computer clock is 101 s fast (like the real PC this was found on): times must still be right
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "(() => { const real = Date.now.bind(Date); Date.now = () => real() + 101000; })()" });
+  await send("Page.navigate", { url: B + "/admin/#/users" }); await until(() => ev(`!!document.querySelector('tr[data-user="${id}"]')`));
+  await click("#addUser"); await until(() => ev("!!document.getElementById('nuEnds')"));
+  ok("admin is told the computer clock is wrong, and times use the server's clock", /clock is 1m 4\ds fast/.test(await txt("#nuEnds")) && /in (24h 0m|23h 59m)/.test(await txt("#nuEnds")), await txt("#nuEnds"));
+  await ev("document.querySelector('#dialog [data-close]').click()");
+  await click(`tr[data-user="${id}"]`); await click("#drawerBody [data-adjust]"); await click('#adEndQuick [data-from="now"][data-add="86400000"]');
+  const clicked = Date.now(); await click("#dialogForm [type=submit]");
+  await until(async () => { const c = (await req("a", "GET", "/api/admin/snapshot")).d.users.find((u) => u.id === id).credits; return Math.abs(c.endsAt - (clicked + 864e5)) < 3000; }, 10000);
+  ok('"24 hours from now" is 24 hours of real time, not shifted by the wrong computer clock', true);
   ok("no page errors", !errs.length, errs);
   console.log(bad ? bad + " FAILED" : "all browser tests passed"); stop(bad ? 1 : 0);
 })().catch((e) => { console.error("TEST ERROR", e.message, "\n", log.slice(-1000)); stop(1); });

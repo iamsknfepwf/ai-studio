@@ -24,6 +24,7 @@ async function snapshot() {
     videos: videos.map((v) => ({ ...v, model: modelOf(v), kie: { ...v.kie, raw: undefined } })),
     topups, sales, audit: auditList, settings: { ...s, rates: getRates() }, minRates: costs.minRates, unitCosts: costs.unitCosts,
     kie: k || { balance: 0, checkedAt: null },
+    serverNow: now(), // the admin panel uses this, not the admin computer's own clock
     server: { store: store.kind, kie: kie.configured() ? (kie.isMock() ? "mock" : "configured") : "missing", kieKeyEnd: kie.keyEnd() },
   };
 }
