@@ -98,6 +98,9 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   let s = await snap(), u = s.users.find((x) => x.id === c1);
   ok("success keeps the charge; real cost tracked", u.credits.left === 11376 - extra && Math.abs(u.credits.cost - 799.44 - extraCost) < 0.01, u.credits);
   ok("all 13 counted as made, even when finishing together", u.videosMade === 13, u.videosMade);
+  { const id = ends[3].id, d1 = await req("cred", "DELETE", `/api/videos/${id}`), list = (await req("cred", "GET", "/api/videos")).d.videos;
+    ok("customer deletes a finished one: gone from their page, kept in admin", d1.s === 200 && !list.some((x) => x.id === id) && (await snap()).videos.some((x) => x.id === id), [d1, list.length]);
+    ok("deleting it again: not found", (await req("cred", "DELETE", `/api/videos/${id}`)).s === 404); }
   ok("customer sees no provider task id or cost", !/task|kie|expectedCost|periodId/i.test(Object.keys(started[0].d).join()), Object.keys(started[0].d));
 
   // failures

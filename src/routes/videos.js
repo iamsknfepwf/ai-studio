@@ -21,7 +21,18 @@ router.get("/videos", requireUser, wrap(async (req, res) => {
   // hour (credits already returned), are left out. Admin keeps the full history.
   const hour = now() - 3600000;
   const keep = (x) => !x.expired && !(x.status === "failed" && (x.timestamps.failedAt || x.timestamps.requestedAt) < hour);
-  res.json({ videos: (await store.userVideos(req.user.id, 200)).map((v) => userView(v, s)).filter(keep) });
+  res.json({ videos: (await store.userVideos(req.user.id, 200)).filter((v) => !v.deletedByUser).map((v) => userView(v, s)).filter(keep) });
+}));
+
+// The customer deletes one from their page. It is only hidden from them: admin keeps the record
+// (who made it, credits, cost) as proof. A running one can't be deleted: its credits are still on hold.
+router.delete("/videos/:id", requireUser, wrap(async (req, res) => {
+  const v = await store.getVideo(req.params.id);
+  if (!v || v.userId !== req.user.id || v.deletedByUser) throw httpErr(404, "Not found");
+  if (isActive(v)) throw httpErr(409, "It's still being made. You can delete it when it's finished");
+  v.deletedByUser = true; v.deletedAt = now();
+  await store.saveVideo(v);
+  res.json({ ok: true });
 }));
 
 router.post("/videos", requireUser, wrap(async (req, res) => {

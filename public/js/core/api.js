@@ -43,6 +43,7 @@ const httpApi = {
     return () => { stopped = true; clearTimeout(timer); es.close(); };
   },
   downloadHref(v) { return `${C.apiBase}/videos/${encodeURIComponent(v.id)}/download`; },
+  remove(id) { return sendJSON("DELETE", `/videos/${encodeURIComponent(id)}`); },
 };
 // Repeats a call after connection problems or while the server restarts.
 // Clear answers from our server (wrong password, no credits left, paused…) are never repeated.

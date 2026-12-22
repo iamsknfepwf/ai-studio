@@ -24,9 +24,9 @@ function closeModal() {
 }
 els.modal.addEventListener("click", (e) => {
   if (e.target.closest("[data-close]")) return closeModal();
-  const act = e.target.closest("[data-act]")?.dataset.act;
+  const btn = e.target.closest("[data-act]"), act = btn?.dataset.act;
   const v = state.videos.find((x) => x.id === modalId);
-  if (act && v) doAction(act, v);
+  if (act && v) doAction(act, v, btn);
   if (e.target.closest("[data-copy]")) {
     navigator.clipboard?.writeText(e.target.closest("[data-copy]").dataset.copy).then(() => toast("Copied"));
   }
@@ -82,6 +82,7 @@ function renderModal(v, liveOnly = false) {
     : v.status === "failed"
     ? `<button class="btn primary full" data-act="reuse">${ICON.reuse}Try again with this prompt</button>`
     : `<button class="btn full" data-act="reuse">${ICON.reuse}Reuse prompt & settings</button>`;
+  if (!isActive(v)) $("#modalActions").insertAdjacentHTML("beforeend", `<button class="btn danger full" data-act="delete" data-label="Delete">${ICON.trash}<span>Delete</span></button>`);
 }
 
 function timelineHTML(v) {

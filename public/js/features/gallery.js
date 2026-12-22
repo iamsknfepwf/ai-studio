@@ -44,6 +44,7 @@ function progressOf(v) {
 }
 
 const ICON = {
+  trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>`,
   download: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m0 0-4-4m4 4 4-4"/><path d="M4 17v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"/></svg>`,
   cont: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h12m0 0-5-5m5 5-5 5"/><path d="M20 5v14"/></svg>`,
   reuse: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4v6h6"/><path d="M20 20v-6h-6"/><path d="M5.5 15a7 7 0 0 0 12.4 2M18.5 9A7 7 0 0 0 6.1 7"/></svg>`,
@@ -91,8 +92,9 @@ function cardInner(v) {
     <div class="card-actions">
       <button class="card-action" data-act="download" title="Download">${ICON.download}</button>
       ${modelOf(v).canContinue ? `<button class="card-action" data-act="continue" title="Continue this video">${ICON.cont}</button>` : ""}
+      <button class="card-action del" data-act="delete" title="Delete">${ICON.trash}</button>
     </div>` : v.status === "failed" ? `
-    <div class="card-actions"><button class="card-action" data-act="reuse" title="Try again with this prompt">${ICON.reuse}</button></div>` : "";
+    <div class="card-actions"><button class="card-action" data-act="reuse" title="Try again with this prompt">${ICON.reuse}</button><button class="card-action del" data-act="delete" title="Delete">${ICON.trash}</button></div>` : "";
   return `
     <div class="card-media" style="aspect-ratio:${ratioCss(v)}">${media}</div>
     <div class="card-overlay">
@@ -195,8 +197,8 @@ els.gallery.addEventListener("mouseout", (e) => {
 els.gallery.addEventListener("click", (e) => {
   const card = e.target.closest(".card"); if (!card) return;
   const v = state.videos.find((x) => x.id === card.dataset.id); if (!v) return;
-  const act = e.target.closest("[data-act]")?.dataset.act;
-  if (act) { e.stopPropagation(); return doAction(act, v); }
+  const btn = e.target.closest("[data-act]"), act = btn?.dataset.act;
+  if (act) { e.stopPropagation(); return doAction(act, v, btn); }
   openModal(v.id);
 });
 els.gallery.addEventListener("keydown", (e) => {
@@ -222,7 +224,24 @@ function track(v) {
   subs.set(v.id, state.api.subscribe(v.id, (u) => upsertVideo({ ...u, id: v.id })));
 }
 
-function doAction(act, v) {
+// Delete asks twice (the button turns red first), so one stray click never removes anything.
+function removeVideo(v, btn) {
+  if (btn && !btn.classList.contains("is-armed")) {
+    btn.classList.add("is-armed");
+    if (btn.dataset.label) btn.querySelector("span").textContent = "Click again to delete";
+    else toast("Click delete again to remove it", "warn");
+    setTimeout(() => { btn.classList.remove("is-armed"); if (btn.dataset.label) btn.querySelector("span").textContent = btn.dataset.label; }, 3500);
+    return;
+  }
+  state.api.remove(v.id).then(() => {
+    state.videos = state.videos.filter((x) => x.id !== v.id);
+    if (modalId === v.id) closeModal();
+    renderGallery();
+    toast(`${Noun(v)} deleted`, "ok");
+  }).catch((e) => toast(e.message || "Couldn't delete it", "err"));
+}
+function doAction(act, v, btn) {
+  if (act === "delete") return removeVideo(v, btn);
   if ((act === "download" || act === "continue") && isExpired(v)) return toast(`This ${noun(v)} has expired`, "warn");
   if (act === "download") {
     const href = state.api.downloadHref(v);
