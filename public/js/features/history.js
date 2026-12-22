@@ -55,7 +55,7 @@ function render() {
   const left = data.plan ? data.plan.left : 0;
   $("#histSum").innerHTML = [
     ["Credits left", fmtN(left), "big"],
-    ["Used", fmtN(data.plan ? Math.max(0, data.plan.used - onHold) : items.filter((x) => x.status === "completed").reduce((s, x) => s + x.credits, 0)), ""],
+    ["Used", fmtN(items.filter((x) => x.status === "completed").reduce((s, x) => s + x.credits, 0)), ""],
     ["On hold", fmtN(onHold), ""],
     ["Returned", fmtN(returned), "ok"],
   ].map(([l, v, c]) => `<div class="hist-tile ${c}"><span>${l}</span><b>${v}</b></div>`).join("");

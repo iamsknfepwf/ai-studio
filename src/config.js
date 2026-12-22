@@ -23,4 +23,8 @@ const UPLOAD = {
   audio: { types: ["audio/wav", "audio/x-wav", "audio/wave", "audio/mpeg", "audio/mp3", "audio/aac", "audio/mp4", "audio/x-m4a", "audio/m4a"], max: 50_000_000 },
 };
 
-module.exports = { PORT, DAY, ACTIVE, PUBLIC, DEFAULT_SETTINGS, UPLOAD };
+// Customers' credit history starts here: the switch to BeatAPI (live 2026-12-22 17:05 UTC).
+// Older entries (the kie.ai time) stay in admin only.
+const HISTORY_FROM = Date.UTC(2026, 11, 22, 17, 5);
+
+module.exports = { PORT, DAY, ACTIVE, PUBLIC, DEFAULT_SETTINGS, UPLOAD, HISTORY_FROM };

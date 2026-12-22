@@ -5,6 +5,7 @@ const store = require("../storage");
 const kie = require("../kie");
 const costs = require("../kie/costs");
 const { wrap, httpErr } = require("../lib/http");
+const { HISTORY_FROM } = require("../config");
 const { isActive, now, uid, modelOf } = require("../lib/util");
 const { requireUser } = require("../middleware/auth");
 const { settings } = require("../services/settings");
@@ -31,7 +32,7 @@ router.get("/history", requireUser, wrap(async (req, res) => {
   const c = period ? await creditState(req.user.id, period) : null;
   res.json({
     plan: c ? { credits: c.credits, used: c.used, left: c.left } : null,
-    items: list.map((v) => ({
+    items: list.filter((v) => v.timestamps.requestedAt >= HISTORY_FROM).map((v) => ({
       id: v.id, model: modelOf(v), kind: MODELS[modelOf(v)].kind, quality: v.quality || null, duration: v.duration > 0 ? v.duration : null,
       credits: v.credits || 0, status: isActive(v) ? (v.status === "generating" ? "processing" : "queued") : v.status,
       tries: (v.attempts || []).length + (isActive(v) ? 1 : 0), typicalSeconds: v.typicalSeconds || null,
