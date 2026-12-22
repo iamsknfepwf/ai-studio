@@ -17,7 +17,11 @@ const { MODELS, quote, typicalSeconds } = require("../../public/shared/models");
 
 router.get("/videos", requireUser, wrap(async (req, res) => {
   const s = await settings();
-  res.json({ videos: (await store.userVideos(req.user.id, 200)).map((v) => userView(v, s)) });
+  // The customer's page shows only what is still useful: expired ones, and failures older than an
+  // hour (credits already returned), are left out. Admin keeps the full history.
+  const hour = now() - 3600000;
+  const keep = (x) => !x.expired && !(x.status === "failed" && (x.timestamps.failedAt || x.timestamps.requestedAt) < hour);
+  res.json({ videos: (await store.userVideos(req.user.id, 200)).map((v) => userView(v, s)).filter(keep) });
 }));
 
 router.post("/videos", requireUser, wrap(async (req, res) => {
