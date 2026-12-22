@@ -52,7 +52,7 @@
     },
     grok: {
       id: "grok", name: "Grok video", kind: "video", about: "",
-      qualities: [{ id: "720p", rate: 4 }, { id: "1080p", rate: 7 }],
+      qualities: [{ id: "720p", rate: 4 }, { id: "1080p", rate: 8 }],
       defaultQuality: "720p",
       promptMin: 1, promptMax: 4096,
       ratios: ratios("16:9", "9:16", "1:1", "3:2", "2:3", "auto"), defaultRatio: "16:9",

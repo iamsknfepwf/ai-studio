@@ -140,7 +140,8 @@ function closePops() {
 els.modelBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePop(els.modelBtn, els.modelPop); });
 els.ratioBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePop(els.ratioBtn, els.ratioPop); });
 els.durBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePop(els.durBtn, els.durPop); });
-document.addEventListener("click", (e) => { if (!e.target.closest(".popover") && !e.target.closest(".ctrl-group")) closePops(); });
+// composedPath is taken when the click happens, so a button the menu has just redrawn still counts as inside it
+document.addEventListener("click", (e) => { if (!e.composedPath().some((n) => n.classList?.contains("popover") || n.classList?.contains("ctrl-group"))) closePops(); });
 
 function saveChoices() {
   try { localStorage.setItem("studio-choices", JSON.stringify({ picked: state.picked, model: M.id, quality: state.quality, ratio: state.ratio, duration: state.duration })); } catch {}
