@@ -154,7 +154,17 @@ router.get("/videos/:id/download", requireUser, wrap(async (req, res) => {
   const view = userView(v, await settings());
   if (view.expired) throw httpErr(410, "This video has expired");
   if (!v.videoUrl) throw httpErr(409, "Not ready yet");
-  res.redirect(await downloadLink(v));
+  const link = await downloadLink(v);
+  // Sent through our server as an attachment, so the browser saves it straight away.
+  // (A file on another website is only opened in a new page, never saved, when linked to directly.)
+  let up;
+  try { up = await fetch(link, { signal: AbortSignal.timeout(30000) }); } catch { up = null; }
+  if (!up?.ok || !up.body) return res.redirect(link); // can't fetch it now: the old way still works
+  const type = up.headers.get("content-type") || "application/octet-stream";
+  const ext = /png/.test(type) ? "png" : /jpe?g/.test(type) ? "jpg" : /webp/.test(type) ? "webp" : MODELS[modelOf(v)].kind === "image" ? "png" : "mp4";
+  res.set({ "Content-Type": type, "Content-Disposition": `attachment; filename="${MODELS[modelOf(v)].kind}-${v.id.slice(-8)}.${ext}"`, "Cache-Control": "private, no-store" });
+  if (up.headers.get("content-length")) res.set("Content-Length", up.headers.get("content-length"));
+  require("stream").Readable.fromWeb(up.body).on("error", () => res.destroy()).pipe(res);
 }));
 
 module.exports = router;
