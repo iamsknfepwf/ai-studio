@@ -8,8 +8,9 @@ import { refreshMe } from "./account.js";
 
 // ═════════ Gallery ═════════
 function counts() {
-  const c = { all: state.videos.length, active: 0, completed: 0, failed: 0 };
+  const c = { all: state.videos.length, video: 0, image: 0, active: 0, completed: 0, failed: 0 };
   for (const v of state.videos) {
+    if (v.kind === "image") c.image++; else c.video++;
     if (isActive(v)) c.active++; else if (v.status === "completed") c.completed++; else if (v.status === "failed") c.failed++;
   }
   return c;
@@ -17,6 +18,8 @@ function counts() {
 function visibleVideos() {
   const q = state.search.trim().toLowerCase();
   return state.videos.filter((v) => {
+    if (state.filter === "video" && v.kind === "image") return false;
+    if (state.filter === "image" && v.kind !== "image") return false;
     if (state.filter === "active" && !isActive(v)) return false;
     if (state.filter === "completed" && v.status !== "completed") return false;
     if (state.filter === "failed" && v.status !== "failed") return false;
