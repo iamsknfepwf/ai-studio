@@ -5,7 +5,7 @@ import { charts } from "../ui/charts.js";
 
 function renderActivity() {
   charts.length = 0;
-  const types = [["all", "All"], ["allowance", "Customer credits"], ["users", "Users"], ["videos", "Generations"], ["credits", "kie.ai"], ["settings", "Settings"]];
+  const types = [["all", "All"], ["allowance", "Customer credits"], ["users", "Users"], ["videos", "Generations"], ["credits", "BeatAPI"], ["settings", "Settings"]];
   const list = state.data.audit.filter((a) => state.af.type === "all" || a.type === state.af.type);
   return `
     <div class="toolbar"><div class="seg" data-seg="atype">${types.map(([k, l]) => `<button data-v="${k}" class="${state.af.type === k ? "is-on" : ""}">${l}</button>`).join("")}</div><span class="grow"></span><span class="result-count">${n0(list.length)} entries</span></div>

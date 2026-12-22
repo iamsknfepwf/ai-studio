@@ -3,7 +3,7 @@
 const { spawn } = require("child_process"), path = require("path"), fs = require("fs"), os = require("os");
 const D = path.join(__dirname, ".."), OUT = path.join(os.tmpdir(), "studio-tests"), PORT = "3184", B = "http://localhost:" + PORT;
 fs.mkdirSync(OUT, { recursive: true });
-const srv = spawn(process.execPath, ["server.js"], { cwd: D, env: { ...process.env, STORE: "memory", UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", KIE_API_KEY: "mock", MOCK_MS: "2500", RETRY_DELAY_MS: "300", ADMIN_PASSWORD: "adm", SESSION_SECRET: "s", PORT } });
+const srv = spawn(process.execPath, ["server.js"], { cwd: D, env: { ...process.env, STORE: "memory", UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", BEATAPI_API_KEY: "mock", MOCK_MS: "2500", RETRY_DELAY_MS: "300", ADMIN_PASSWORD: "adm", SESSION_SECRET: "s", PORT } });
 let log = ""; srv.stderr.on("data", (d) => (log += d)); srv.stdout.on("data", (d) => (log += d));
 const chrome = spawn("C:/Program Files/Google/Chrome/Application/chrome.exe", ["--headless=new", "--remote-debugging-port=9384", `--user-data-dir=${path.join(OUT, "cp4-" + Date.now())}`, "--window-size=1440,900", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), jar = {}; let bad = 0;
@@ -123,7 +123,7 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
   await shot("ct-site.png", true);
   await click("#saveSite"); await until(async () => (await snap()).settings.site.name === "Dream Maker"); ok("My website: saved from the page", (await txt(".side .brand-name")) === "Dream Maker");
   await ev(`location.hash='#/models'`); await until(() => ev(`!!document.getElementById('saveModels')`));
-  await type('[data-model-card="studio"] [data-cat="name"]', "Dream Video"); await type('[data-label="720p"]', "Best"); await type('[data-rate="studio|720p"]', "5"); ok("margin follows the price; unsaved changes are shown", /76%/.test(await txt('[data-model-card="studio"]')) && await ev("document.querySelector('.save-bar').classList.contains('is-dirty')"), await txt('[data-model-card="studio"]')); await shot("ct-models.png", true);
+  await type('[data-model-card="studio"] [data-cat="name"]', "Dream Video"); await type('[data-label="720p"]', "Best"); await type('[data-rate="studio|720p"]', "5"); ok("margin follows the price; unsaved changes are shown", /9\d%/.test(await txt('[data-model-card="studio"]')) && await ev("document.querySelector('.save-bar').classList.contains('is-dirty')"), await txt('[data-model-card="studio"]')); await shot("ct-models.png", true);
   await click("#saveModels"); await until(async () => (await snap()).settings.catalog.studio.name === "Dream Video"); ok("Models: name and price saved together", (await snap()).settings.rates.studio["720p"] === 5 && (await snap()).settings.catalog.pro.off.join() === "");
   await type('[data-model-card="studio"] [data-cat="name"]', ""); await click("#saveModels"); await until(async () => (await snap()).settings.catalog.studio.name === ""); ok("even an empty name saves — nothing here second-guesses you", true);
   await type('[data-model-card="studio"] [data-cat="name"]', "Dream Video"); await click("#saveModels"); await until(async () => (await snap()).settings.catalog.studio.name === "Dream Video");
@@ -154,7 +154,7 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
     ok("the live line is for signed-in customers only", (await fetch(B + "/api/live")).status === 401);
   }
   ok("starts with the owner's first choice and length", (await txt("#modelLabel")) === "Nova Pro · Best quality" && (await txt("#durLabel")) === "8s", [await txt("#modelLabel"), await txt("#durLabel")]);
-  await click("#modelBtn"); const pop = await txt("#modelPop"); ok("new button text, sound badge hidden, no sizes shown", (await txt("#generateBtn .generate-label")) === "Create" && await ev("document.getElementById('soundBadge').hidden") && !/720p|1080p/.test(await ev("[...document.querySelectorAll('.model-q, #modelLabel')].map((x) => x.innerText).join()"))); ok("model list: new names and price", /Dream Video/.test(pop) && /Nova Photo/.test(pop) && /5 \/ sec/.test(pop) && /10 \/ sec/.test(pop) && !/happywan|seedream|muse/i.test(pop), pop); await shot("ct-customer.png");
+  await click("#modelBtn"); const pop = await txt("#modelPop"); ok("new button text, sound badge hidden, no sizes shown", (await txt("#generateBtn .generate-label")) === "Create" && await ev("document.getElementById('soundBadge').hidden") && !/720p|1080p/.test(await ev("[...document.querySelectorAll('[data-model=studio] .model-q, [data-model=pro] .model-q, #modelLabel')].map((x) => x.innerText).join()"))); ok("model list: new names and price", /Dream Video/.test(pop) && /Nova Photo/.test(pop) && /5 \/ sec/.test(pop) && /10 \/ sec/.test(pop) && !/happywan|seedream|muse/i.test(pop), pop); await shot("ct-customer.png");
   await click('[data-model="studio"]'); await click("#ideas [data-idea]"); await click("#generateBtn"); await until(() => ev(`document.querySelectorAll('.card').length === 1`)); ok("idea → generate works at the new price (8 s × 5)", (await snap()).videos[0].credits === 40, (await snap()).videos[0].credits);
 
   // live disable/enable: this exact browser tab stays open the whole time, no reload

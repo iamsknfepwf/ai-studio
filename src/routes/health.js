@@ -8,7 +8,7 @@ const { topupStatus } = require("../services/topup");
 router.get("/health", wrap(async (req, res) => {
   let db = "ok";
   try { await store.ping(); } catch { db = "error"; }
-  res.json({ ok: true, db, store: store.kind, kie: kie.configured() ? (kie.isMock() ? "mock" : "configured") : "missing", time: new Date().toISOString() });
+  res.json({ ok: true, db, store: store.kind, api: kie.configured() ? (kie.isMock() ? "mock" : "configured") : "missing", time: new Date().toISOString() });
 }));
 
 // For a second UptimeRobot monitor: it emails the owner when this says "topup".

@@ -1,4 +1,4 @@
-// Admin: change the admin password and the kie.ai key.
+// Admin: change the admin password and the BeatAPI key.
 const router = require("express").Router();
 const { wrap, setCookie, rateLimit } = require("../../lib/http");
 const { makeToken } = require("../../lib/security");
@@ -18,7 +18,7 @@ router.post("/password", wrap(async (req, res) => {
 }));
 router.post("/kie-key", wrap(async (req, res) => {
   const balance = await changeKieKey(String(req.body?.key || "").trim());
-  await audit("settings", "kie.ai key changed", "kie.ai", `Balance on the new key: ${Number(balance).toLocaleString("en-US")} credits`);
+  await audit("settings", "BeatAPI key changed", "BeatAPI", `Balance on the new key: $${(Number(balance) * 0.005).toFixed(2)}`);
   await refreshBalance().catch(() => {}); recheckTopup();
   res.json(await snapshot());
 }));

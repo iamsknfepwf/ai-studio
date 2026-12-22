@@ -7,7 +7,7 @@ import { statusBadge, userCell, settingsText, endAt } from "../ui/parts.js";
 function videoTable(list, compactView = false) {
   if (!list.length) return `<div class="table-wrap"><table class="tbl"><tbody><tr class="empty-row"><td>Nothing matches these filters.</td></tr></tbody></table></div>`;
   return `<div class="table-wrap"><table class="tbl"><thead><tr>
-      <th>Requested</th><th>User</th><th>Prompt</th><th>Settings</th><th>Status</th><th class="num">Wait</th><th class="num">Render</th><th class="num">Total</th><th class="num">Customer paid</th><th class="num">kie.ai cost</th>${compactView ? "" : `<th>kie.ai task</th>`}
+      <th>Requested</th><th>User</th><th>Prompt</th><th>Settings</th><th>Status</th><th class="num">Wait</th><th class="num">Render</th><th class="num">Total</th><th class="num">Customer paid</th><th class="num">BeatAPI cost</th>${compactView ? "" : `<th>BeatAPI task</th>`}
     </tr></thead><tbody>${list.map((v) => {
       const t = v.timestamps, e = endAt(v);
       const u = state.data.users.find((x) => x.id === v.userId) || { id: v.userId, name: removedName(v.userId), email: "" };
@@ -53,7 +53,7 @@ function renderVideos() {
       <select class="select" id="vUser"><option value="all">All users</option>${state.data.users.map((u) => `<option value="${esc(u.id)}" ${f.user === u.id ? "selected" : ""}>${esc(u.name)}</option>`).join("")}</select>
       <label class="search-field">${ICONS.search}<input class="field" id="vSearch" placeholder="Prompt, user, video or task ID" value="${esc(f.q)}"></label>
     </div>
-    <div class="result-count" id="vCount">${n0(list.length)} in total · ${n0(list.filter((v) => v.status === "completed").length)} completed · ${n0(list.filter((v) => v.status === "failed").length)} failed · ${n0(credits)} kie.ai credits (${money(credits * s.costPerCredit)})</div>
+    <div class="result-count" id="vCount">${n0(list.length)} in total · ${n0(list.filter((v) => v.status === "completed").length)} completed · ${n0(list.filter((v) => v.status === "failed").length)} failed · ${n0(credits)} API credits (${money(credits * s.costPerCredit)})</div>
     <div id="vTable">${videoTable(list)}</div>`;
 }
 
@@ -63,7 +63,7 @@ function updateVideoTable() {
   const list = filteredVideos();
   const credits = list.reduce((s, v) => s + (v.kie?.creditsConsumed || 0), 0);
   $("#vTable").innerHTML = videoTable(list);
-  $("#vCount").textContent = `${n0(list.length)} in total · ${n0(list.filter((v) => v.status === "completed").length)} completed · ${n0(list.filter((v) => v.status === "failed").length)} failed · ${n0(credits)} kie.ai credits (${money(credits * stats().costPerCredit)})`;
+  $("#vCount").textContent = `${n0(list.length)} in total · ${n0(list.filter((v) => v.status === "completed").length)} completed · ${n0(list.filter((v) => v.status === "failed").length)} failed · ${n0(credits)} API credits (${money(credits * stats().costPerCredit)})`;
 }
 
 

@@ -19,7 +19,7 @@ const PAGES = {
   overview: { title: "Overview", sub: () => `Updated ${fmtTime(now())}`, render: renderOverview },
   videos: { title: "Generations", sub: () => "Every video and image with exact timings, status and cost", render: renderVideos },
   users: { title: "Users", sub: () => "Customers, their credits and access", render: renderUsers },
-  credits: { title: "kie.ai credits", sub: () => `Balance checked ${ago(state.data.kie.checkedAt)}`, render: renderCredits },
+  credits: { title: "API credits", sub: () => `Balance checked ${ago(state.data.kie.checkedAt)}`, render: renderCredits },
   activity: { title: "Activity log", sub: () => "Every admin change, newest first", render: renderActivity },
   settings: { title: "Settings", sub: () => "Generation, package, alerts and security", render: renderSettings },
   site: { title: "Website", sub: () => "Branding, content and interface labels", render: renderSite },
@@ -40,7 +40,7 @@ function sidebarStatus() {
   $("#navActive").textContent = s.inProgress ? s.inProgress : "";
   $("#navCreditAlert").hidden = !(d.kie.balance < d.settings.lowBalanceAlert);
   $("#navPlanAlert").hidden = getPlan(d).status === "ok";
-  $("#sideStatus").innerHTML = `<b>kie.ai</b> · ${n0(d.kie.balance)} credits<br>${d.settings.paused ? `<span style="color:var(--warn)">Generation paused</span>` : "Generation on"}`;
+  $("#sideStatus").innerHTML = `<b>BeatAPI</b> · ${n0(d.kie.balance)} credits<br>${d.settings.paused ? `<span style="color:var(--warn)">Generation paused</span>` : "Generation on"}`;
 }
 function rerender() {
   applyRates(state.data.settings.rates); applyCatalog(state.data.settings.catalog);

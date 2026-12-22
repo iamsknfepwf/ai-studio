@@ -14,7 +14,7 @@ const serverNow = () => Date.now() + clockSkew;
 const clockSkewMs = () => clockSkew;
 // A moment in the admin's own time zone, with the zone shown, e.g. "Mon 22 Dec, 16:57:03 GMT+5"
 const fmtWhen = (ms) => new Date(ms).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short" });
-const API_PER_CREDIT = StudioForecast.API_PER_CREDIT; // one customer credit covers at most this many kie.ai credits
+const API_PER_CREDIT = StudioForecast.API_PER_CREDIT; // one customer credit covers at most this many API credits
 
 // ───────── helpers ─────────
 const modelOf = (v) => MODELS[v.model] || MODELS.studio;

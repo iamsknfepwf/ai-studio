@@ -1,34 +1,58 @@
-// Turns our settings into what each kie.ai model expects.
+// Turns our settings into what each BeatAPI model expects → { path, body }.
+// Field names and limits come from BeatAPI's own model pages (capabilities/inspect, checked 2026-12-22).
+const VIDEO = "/v1/videos/tasks", IMAGE = "/v1/images/tasks";
+// "@Image1" as typed on the site → "Image 1", the way HappyWan, MiniMax and Grok name references
+const spaced = (p) => p.replace(/@(Image|Video|Audio)(\d+)/g, "$1 $2");
+const plain = (p) => p.replace(/@Image(\d+)/g, "image $1");
+function refs(body, { images = [], videos = [], audios = [] }) {
+  if (images.length) body.reference_images = images;
+  if (videos.length) body.reference_videos = videos;
+  if (audios.length) body.reference_audios = audios;
+  return images.length + videos.length + audios.length;
+}
+
 function buildTask({ model = "studio", quality, prompt, ratio, duration, images = [], videos = [], audios = [], previousVideo = null }) {
-  if (model === "pro") {
-    // HappyWan names references "Image1", not "@Image1"
-    const input = { prompt: prompt.replace(/@(Image|Video|Audio)(\d+)/g, "$1$2"), resolution: quality.toUpperCase(), aspect_ratio: ratio === "auto" ? "adaptive" : ratio, duration, audio: true, output_format: "mp4", nsfw_checker: false };
-    if (images.length) input.reference_image_urls = images;
-    if (videos.length) input.reference_video_urls = videos;
-    if (audios.length) input.reference_audio_urls = audios;
-    if (images.length || videos.length || audios.length) input.reference_task_type = "reference"; // never "edit": its length (and price) can't be set
-    return { model: "happywan/video", input };
+  if (model === "pro") { // HappyWan
+    const body = { model: "happywan", prompt: spaced(prompt), resolution: quality, duration, generate_audio: true };
+    // "adaptive" follows a reference video and only works with one
+    if (ratio !== "auto") body.aspect_ratio = ratio; else if (videos.length) body.aspect_ratio = "adaptive";
+    if (refs(body, { images, videos, audios })) body.task_type = "reference"; // never "edit": its length (and price) can't be set
+    return { path: VIDEO, body };
   }
-  if (model === "picture") {
-    const input = { prompt: prompt.replace(/@Image(\d+)/g, "image $1"), aspect_ratio: ratio, size: quality, output_format: "png", background: "auto", nsfw_checker: false };
-    if (images.length) input.image_urls = images;
-    return { model: images.length ? "seedream/5-5-image-to-image" : "seedream/5-5-text-to-image", input };
+  if (model === "minimax") { // MiniMax H3
+    const body = { model: "minimax-h3", prompt: spaced(prompt), resolution: quality, duration };
+    const n = refs(body, { images, videos, audios });
+    if (ratio !== "auto") body.aspect_ratio = ratio; else if (n) body.aspect_ratio = "adaptive";
+    return { path: VIDEO, body };
   }
-  if (model === "canvas") {
-    const input = { prompt: prompt.replace(/@Image(\d+)/g, "image $1"), aspect_ratio: ratio, resolution: quality };
-    if (images.length) input.input_urls = images;
-    return { model: images.length ? "gpt-image-2-image-to-image" : "gpt-image-2-text-to-image", input };
+  if (model === "grok") { // Grok Imagine Video 1.5
+    const body = { model: "grok-imagine-video-1.5", prompt: spaced(prompt), resolution: quality, duration, aspect_ratio: ratio };
+    if (images.length) body.reference_images = images;
+    return { path: VIDEO, body };
   }
-  if (model === "prism") {
-    const input = { prompt: prompt.replace(/@Image(\d+)/g, "image $1"), aspect_ratio: ratio, resolution: quality, output_format: "png", image_input: images };
-    return { model: "nano-banana-pro", input };
+  if (model === "picture") { // Seedream 5.5
+    const body = { model: "seedream-5.5", prompt: plain(prompt), aspect_ratio: ratio, resolution: quality };
+    if (images.length) body.images = images;
+    return { path: IMAGE, body };
   }
-  const input = { prompt, ratio, duration, resolution: "720p", nsfw_checker: false };
-  if (images.length) input.reference_images = images;
-  if (videos.length) input.reference_videos = videos;
-  if (audios.length) input.reference_audios = audios;
-  if (previousVideo) input.previous_video = previousVideo;
-  return { model: "muse/video-2-0", input };
+  if (model === "canvas") { // GPT Image 2
+    const body = { model: "gpt-image-2", prompt: plain(prompt), aspect_ratio: ratio, resolution: quality };
+    if (images.length) body.images = images;
+    return { path: IMAGE, body };
+  }
+  if (model === "prism") { // Nano Banana Pro
+    const body = { model: "nano-banana-pro", prompt: plain(prompt), aspect_ratio: ratio, resolution: quality, output_format: "png" };
+    if (images.length) body.images = images;
+    return { path: IMAGE, body };
+  }
+  // studio = Muse Video 2 (720p is its only size)
+  const body = { model: "muse-video-2", prompt, aspect_ratio: ratio, duration, resolution: "720p", generate_audio: true };
+  refs(body, { images, videos, audios });
+  if (previousVideo) { // continue a video: the old one goes first, and the new part is added on
+    body.reference_videos = [previousVideo, ...videos];
+    body.task_type = "extend";
+  }
+  return { path: VIDEO, body };
 }
 
 module.exports = { buildTask };

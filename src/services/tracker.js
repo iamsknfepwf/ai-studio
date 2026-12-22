@@ -1,4 +1,4 @@
-// The tracker: follows every running video on kie.ai, retries safely, and refunds failures.
+// The tracker: follows every running video at the AI provider (BeatAPI), retries safely, and refunds failures.
 const store = require("../storage");
 const kie = require("../kie");
 const costs = require("../kie/costs");
@@ -27,9 +27,9 @@ setInterval(() => { for (const [id, x] of live) if (now() - x.at > 60000) live.d
 const GIVE_UP_MS = 2 * 60 * 60 * 1000;
 const RETRY_DELAY_MS = Number(process.env.RETRY_DELAY_MS) || 20000;
 const NO_RETRY = /policy|safety|moderat|nsfw|sensitive|prohibit|violat|reject|copyright|invalid|unsupported|exceed|insufficient/i;
-// Start again only when kie.ai says it charged nothing and the same request could work next time.
-const worthRetrying = (code, msg, credits) =>
-  credits === 0 && ["408", "429", "455", "500", "501", "502", "503", "504"].includes(String(code)) && !NO_RETRY.test(msg || "");
+// Start again only when the provider charged nothing and says the same request could work next time.
+const worthRetrying = (code, msg, credits, retryable) =>
+  credits === 0 && (retryable === true || ["408", "429", "455", "500", "501", "502", "503", "504"].includes(String(code))) && !NO_RETRY.test(msg || "") && !/content_policy|bad_request|cancelled/.test(String(code));
 const attemptStart = (v) => v.attemptAt || v.timestamps.requestedAt;
 
 function recordAttempt(v, result) {
@@ -51,19 +51,21 @@ async function endFailedAttempt(v, msg, code, { retry }) {
     v.kie = { state: null, creditsConsumed: null, costTime: null, failCode: null, failMsg: null };
   } else markFailed(v, msg, code ? String(code) : null);
 }
-// Sends the video to kie.ai. The claim makes sure only one server ever submits a given attempt.
+// Sends the video to the provider. The claim makes sure only one server ever submits a given attempt.
 async function submitAttempt(v) {
   if (!(await store.claim(`submit:${v.id}:${(v.attempts || []).length + 1}`, 3600))) return false;
   v.nextRetryAt = null; v.attemptAt = now();
   await store.saveVideo(v);
   try {
-    v.taskId = await kie.createTask({ model: modelOf(v), quality: v.quality, prompt: v.prompt, ratio: v.ratio, duration: v.duration, ...v.references, previousVideo: v.previousVideoUrl || null }, v.expectedCost);
+    // One key per attempt: if the answer is lost, sending it again returns the same task, never a second one.
+    const idem = `${v.id}-a${(v.attempts || []).length + 1}`;
+    v.taskId = await kie.createTask({ model: modelOf(v), quality: v.quality, prompt: v.prompt, ratio: v.ratio, duration: v.duration, ...v.references, previousVideo: v.previousVideoUrl || null }, v.expectedCost, idem);
   } catch (e) {
     console.error("[createTask]", v.id, e.code, e.message);
     v.kie.creditsConsumed = 0;
     // Not certain that nothing started (e.g. timeout)? Then don't repeat: it could charge twice.
     const unsure = !e.notStarted && !(e instanceof kie.KieError);
-    await endFailedAttempt(v, unsure ? "No answer from kie.ai when starting (check kie.ai logs)" : e.message, unsure ? null : e.code, { retry: !!e.notStarted });
+    await endFailedAttempt(v, unsure ? "No answer from BeatAPI when starting (check BeatAPI → Tasks)" : e.message, unsure ? null : e.code, { retry: !!e.notStarted && e.retryable !== false });
     await saveTracked(v);
     return true;
   }
@@ -101,7 +103,7 @@ async function pollOnce() {
       try { await refreshVideo(v); }
       catch (e) {
         v.kie.lastError = e.message;
-        if (e.code === 422 && now() - attemptStart(v) > 10 * 60000) markFailed(v, "Task not found on kie.ai");
+        if ([404, 422].includes(e.code) && now() - attemptStart(v) > 10 * 60000) markFailed(v, "Task not found at BeatAPI");
         else if (now() - attemptStart(v) > GIVE_UP_MS) markFailed(v, "No result after 2 hours");
         await saveTracked(v);
       }
@@ -142,7 +144,7 @@ async function refreshVideo(v) {
     refreshBalance().catch(() => {});
   } else if (r.state === "fail") {
     v.kie.creditsConsumed = r.creditsConsumed || 0; v.kie.costTime = r.costTime; v.kie.raw = r.raw;
-    await endFailedAttempt(v, r.failMsg || "Generation failed", r.failCode, { retry: worthRetrying(r.failCode, r.failMsg, r.creditsConsumed) });
+    await endFailedAttempt(v, r.failMsg || "Generation failed", r.failCode, { retry: worthRetrying(r.failCode, r.failMsg, r.creditsConsumed, r.retryable) });
   }
   if (isActive(v) && v.taskId && t - attemptStart(v) > GIVE_UP_MS) markFailed(v, "No result after 2 hours");
   // Nothing new? Then one save a minute is enough (the free database plan has a monthly limit).
@@ -150,7 +152,7 @@ async function refreshVideo(v) {
   else { v.kie.lastCheckAt = seen; live.set(v.id, { v, at: t }); }
   return v;
 }
-// Records what kie.ai really charged. If that's more than the customer's credits cover, the model is
+// Records what BeatAPI really charged. If that's more than the customer's credits cover, the model is
 // switched off until the owner has looked at it, so a price change can't quietly eat the profit.
 async function checkCost(v) {
   const charged = v.attempts.reduce((s, a) => s + (a.credits || 0), 0);
@@ -159,7 +161,7 @@ async function checkCost(v) {
     const s = await settings(true), model = modelOf(v), name = MODELS[model].name;
     if (!s.modelsOff.includes(model)) {
       await saveSettings({ ...s, modelsOff: [...s.modelsOff, model] });
-      await audit("settings", "Model switched off", name, `kie.ai charged ${v.kie.creditsConsumed} credits for ${v.id}; expected at most ${v.credits * costs.API_PER_CREDIT}. Check the price, then turn it on again in Models.`, "Automatic");
+      await audit("settings", "Model switched off", name, `BeatAPI charged ${v.kie.creditsConsumed} API credits ($${(v.kie.creditsConsumed * 0.005).toFixed(3)}) for ${v.id}; expected at most ${(v.credits * costs.API_PER_CREDIT).toFixed(2)}. Check the price, then turn it on again in Models.`, "Automatic");
     }
   }
 }

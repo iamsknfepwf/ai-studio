@@ -8,7 +8,7 @@ services:
     healthCheckPath: /api/health
     envVars:
       # Secrets — set in the Render dashboard, never commit them.
-      - key: KIE_API_KEY            # kie.ai API key
+      - key: BEATAPI_API_KEY        # BeatAPI key
         sync: false
       - key: ADMIN_PASSWORD         # admin panel password
         sync: false

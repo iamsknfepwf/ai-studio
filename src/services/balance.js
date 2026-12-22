@@ -1,4 +1,4 @@
-// kie.ai balance, checked every 10 minutes and after each finished video
+// Provider (BeatAPI) balance in API credits (1 = $0.005), checked every 10 minutes and after each finished video
 const store = require("../storage");
 const kie = require("../kie");
 const { now } = require("../lib/util");

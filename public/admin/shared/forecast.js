@@ -1,9 +1,9 @@
 // Top-up forecast, shared by the server (email alert) and the admin page.
-// Answers: do the kie.ai credits cover every credit customers can still use, when do
+// Answers: do the API credits cover every credit customers can still use, when do
 // they run out at the current pace, how much to top up, and by when.
 (function (root, make) { if (typeof module === "object") module.exports = make(); else root.StudioForecast = make(); })(this, () => {
   const DAY = 86400000;
-  const API_PER_CREDIT = 2;       // one customer credit covers at most this many kie.ai credits
+  const API_PER_CREDIT = 2.85;    // one customer credit covers at most this many API credits (1 = $0.005): $110 / 3,500 credits keeps $60 profit
   const BIGGEST = 1800;           // dearest single video: 45 s of HappyWan 1080p
   const ROUND = 1000;             // suggest whole thousands of credits
   const ACTIVE = ["queued", "waiting", "queuing", "generating"];
@@ -20,7 +20,7 @@
 
     const customers = data.users.filter((u) => u.status === "active" && u.credits && !u.credits.expired)
       .map((u) => ({ id: u.id, left: u.credits.left, needed: u.credits.left * API_PER_CREDIT, endsAt: u.credits.endsAt }));
-    // Running ones are already taken off the customer's credits, but kie.ai hasn't charged us yet.
+    // Running ones are already taken off the customer's credits, but BeatAPI hasn't charged us yet.
     const running = sum(data.videos.filter((v) => v.credits && ACTIVE.includes(v.status)), (v) => v.credits * API_PER_CREDIT);
     const needed = sum(customers, (c) => c.needed) + running;
     const missing = Math.max(0, Math.ceil(needed - balance));

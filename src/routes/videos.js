@@ -47,6 +47,7 @@ router.post("/videos", requireUser, wrap(async (req, res) => {
   const images = (refs.images || []).filter(okUrl).slice(0, M.limits.images);
   const videos = (refs.videos || []).filter(okUrl).slice(0, M.limits.videos);
   const audios = (refs.audios || []).filter(okUrl).slice(0, M.limits.audios);
+  if (M.limits.total && images.length + videos.length + audios.length > M.limits.total) throw httpErr(400, `Up to ${M.limits.total} references in total`);
   if (ratio === "auto" && M.autoNeedsImage && !images.length) ratio = M.defaultRatio;
   let previous = null;
   if (b.previousVideoId) {
@@ -94,7 +95,7 @@ router.post("/videos", requireUser, wrap(async (req, res) => {
   };
   await store.saveVideo(v, { isNew: true });
   // Reserve the credits, then look again: if two requests arrived together and there isn't
-  // enough for both, this one steps back before anything is sent to kie.ai.
+  // enough for both, this one steps back before anything is sent to the AI provider.
   await store.holdCredits(period.id, v.id, price.credits);
   const { used } = (await store.usage([period.id]))[0];
   if (used > period.credits) {

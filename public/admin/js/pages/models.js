@@ -20,7 +20,7 @@ function modelsForm(catalog) {
       <div class="form-grid ${D ? "g4" : ""}">
         <div class="form-row"><label>Display name</label><input class="field" data-cat="name" maxlength="2000" value="${esc(c.name)}"></div>
         <div class="form-row"><label>Description</label><input class="field" data-cat="about" maxlength="2000" value="${esc(c.about)}"></div>
-        ${D ? `<div class="form-row"><label>Max duration (s)</label><input class="field" type="number" step="1" min="${D.min + 1}" max="${D.max}" data-cat="maxSeconds" value="${c.maxSeconds}"><small>kie.ai's real range for this model: ${D.min + 1}–${D.max}s</small></div>
+        ${D ? `<div class="form-row"><label>Max duration (s)</label><input class="field" type="number" step="1" min="${D.min + 1}" max="${D.max}" data-cat="maxSeconds" value="${c.maxSeconds}"><small>BeatAPI's real range for this model: ${D.min + 1}–${D.max}s</small></div>
         <div class="form-row"><label>Default duration (s)</label><input class="field" type="number" step="1" min="${D.min}" max="${D.max}" data-cat="defaultSeconds" value="${c.defaultSeconds}"></div>` : ""}
       </div>
       <div class="table-wrap rates"><table class="tbl"><thead><tr><th>Output</th><th>Label</th><th class="num">Price (credits / ${m.kind === "image" ? "image" : "s"})</th><th class="num">Cost</th><th class="num">Revenue</th><th class="num">Margin</th><th>Enabled</th></tr></thead><tbody>

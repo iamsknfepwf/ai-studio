@@ -1,5 +1,5 @@
 // Expiry: runs the real server in this process with a clock we can move.
-Object.assign(process.env, { STORE: "memory", UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", KIE_API_KEY: "mock", MOCK_MS: "1500", ADMIN_PASSWORD: "adm", SESSION_SECRET: "s", PORT: "3182" });
+Object.assign(process.env, { STORE: "memory", UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", BEATAPI_API_KEY: "mock", MOCK_MS: "1500", ADMIN_PASSWORD: "adm", SESSION_SECRET: "s", PORT: "3182" });
 const real = Date.now; let shift = 0; Date.now = () => real() + shift;
 const path = require("path"), D = path.join(__dirname, "..") + path.sep; process.chdir(D); const store = require(D + "src/storage"), kie = require(D + "src/kie"); require(D + "server.js");
 const B = "http://localhost:3182", jar = {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)); let bad = 0;
@@ -17,7 +17,7 @@ const req = async (w, m, p, b) => { const r = await fetch(B + p, { method: m, he
     await store.saveVideo({ ...base, id: "vid_done", status: "completed", videoUrl: "https://x/v.mp4", usedVideo: true, kie: { creditsConsumed: 24 }, timestamps: { requestedAt: t - 1000, completedAt: t } }, { isNew: true });
     await store.saveVideo({ ...base, id: "vid_run", status: "generating", taskId: await kie.createTask({ ...base }), videoUrl: null, kie: {}, attemptAt: t, timestamps: { requestedAt: t, submittedAt: t, startedAt: t } }, { isNew: true });
     ok("old account signs in", (await req("o", "POST", "/api/login", { email: "old@t.co", password: "secret1" })).s === 200);
-    const m = (await req("o", "GET", "/api/me")).d; ok("old account: 0 credits until admin gives some", m.creditsLeft === 0 && m.models.length === 5 && !("videosLeft" in m), m);
+    const m = (await req("o", "GET", "/api/me")).d; ok("old account: 0 credits until admin gives some", m.creditsLeft === 0 && m.models.length === 7 && !("videosLeft" in m), m);
     let vs; for (let i = 0; i < 300; i++) { vs = (await req("o", "GET", "/api/videos")).d.videos; if (vs.every((v) => v.status === "completed")) break; await sleep(250); }
     ok("old finished and old running videos both fine", vs.length === 2 && vs.every((v) => v.status === "completed" && v.model === "studio" && v.credits === null), vs);
     const s = (await req("a", "GET", "/api/admin/snapshot")).d; ok("admin loads old data", s.users[0].credits === null && s.sales.length === 1 && s.settings.packageCredits === 12000);

@@ -10,7 +10,7 @@ function filteredUsers() {
 }
 function usersTable(list) {
   if (!list.length) return `<div class="table-wrap"><table class="tbl"><tbody><tr class="empty-row"><td>No users match.</td></tr></tbody></table></div>`;
-  return `<div class="table-wrap"><table class="tbl"><thead><tr><th>User</th><th class="num">Credits left</th><th class="num">Made</th><th class="num">Failed</th><th class="num">In progress</th><th class="num">kie.ai credits</th><th>Last used</th><th>Status</th><th></th></tr></thead>
+  return `<div class="table-wrap"><table class="tbl"><thead><tr><th>User</th><th class="num">Credits left</th><th class="num">Made</th><th class="num">Failed</th><th class="num">In progress</th><th class="num">API credits</th><th>Last used</th><th>Status</th><th></th></tr></thead>
     <tbody>${list.map((u) => {
       const us = userStats(u.id);
       return `<tr class="clickable" data-user="${esc(u.id)}">
@@ -33,7 +33,7 @@ function renderUsers() {
     <div class="grid g-4">
       ${tile("Users", n0(d.users.length), `${n0(d.users.filter((u) => u.status === "active").length)} active · ${n0(d.users.filter((u) => u.status === "blocked").length)} blocked`)}
       ${tile("Customer credits left", n0(s.customerCredits), `${n0(d.users.filter(hasCredits).length)} customer${d.users.filter(hasCredits).length === 1 ? "" : "s"} with credits`)}
-      ${tile("kie.ai balance", `${n0(d.kie.balance)}<small>credits</small>`, d.kie.balance >= s.allocatedCredits ? `<span class="up">covers everything sold</span>` : `<span class="down">${n0(s.allocatedCredits - d.kie.balance)} short for everything sold</span>`)}
+      ${tile("BeatAPI balance", `${n0(d.kie.balance)}<small>credits</small>`, d.kie.balance >= s.allocatedCredits ? `<span class="up">covers everything sold</span>` : `<span class="down">${n0(s.allocatedCredits - d.kie.balance)} short for everything sold</span>`)}
       ${tile("Made, 30 days", n0(s.m30.ok), `${n0(s.m30.failed)} failed (credits returned)`)}
     </div>
     <div class="toolbar">

@@ -28,7 +28,7 @@ function planText(p) {
 function alertsHTML(s) {
   const d = state.data, out = [];
   if (d.settings.paused) out.push(`<div class="alert warn">${ICONS.warn}<div><b>Generation is paused.</b> Users can't start new videos. Turn it back on in Settings.</div></div>`);
-  if (d.kie.balance < d.settings.lowBalanceAlert) out.push(`<div class="alert bad">${ICONS.warn}<div><b>kie.ai balance is low:</b> ${n0(d.kie.balance)} credits (alert at ${n0(d.settings.lowBalanceAlert)}). Top up on kie.ai, then record it under kie.ai credits.</div></div>`);
+  if (d.kie.balance < d.settings.lowBalanceAlert) out.push(`<div class="alert bad">${ICONS.warn}<div><b>BeatAPI balance is low:</b> ${n0(d.kie.balance)} credits (alert at ${n0(d.settings.lowBalanceAlert)}). Top up on BeatAPI, then record it under API credits.</div></div>`);
   const off = (d.settings.modelsOff || []).map((m) => MODELS[m]?.name).filter(Boolean);
   if (off.length) {
     const auto = d.audit.find((a) => a.action === "Model switched off" && off.includes(a.target));
@@ -40,7 +40,7 @@ function alertsHTML(s) {
   }
   const p = getPlan(d), [cls, head, why] = planText(p);
   if (p.status !== "ok") out.push(`<div class="alert ${cls}">${ICONS.warn}<div><b>${esc(head)}.</b> ${esc(why)} <a class="link-btn" href="#/plan">Open the planner</a></div></div>`);
-  if (!out.length) out.push(`<div class="alert ok">${ICONS.ok}<div><b>All good.</b> The kie.ai balance covers every customer's credits and generation is running.</div></div>`);
+  if (!out.length) out.push(`<div class="alert ok">${ICONS.ok}<div><b>All good.</b> The BeatAPI balance covers every customer's credits and generation is running.</div></div>`);
   return `<div class="alerts">${out.join("")}</div>`;
 }
 

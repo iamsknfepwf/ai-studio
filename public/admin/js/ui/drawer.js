@@ -12,7 +12,7 @@ $("#drawer").addEventListener("click", (e) => { if (e.target.closest("[data-clos
 function timeline(v) {
   const t = v.timestamps, failed = v.status === "failed";
   const steps = [
-    ["Requested by user", t.requestedAt], ["Sent to kie.ai (task created)", t.submittedAt], ["kie.ai started generating", t.startedAt],
+    ["Requested by user", t.requestedAt], ["Sent to BeatAPI (task created)", t.submittedAt], ["BeatAPI started generating", t.startedAt],
     failed ? ["Failed", t.failedAt, true] : ["Completed", t.completedAt],
   ];
   let prev = null;
@@ -42,12 +42,12 @@ function showVideo(id) {
       <dt>Waiting before render</dt><dd>${t.startedAt ? fmtDur(t.startedAt - t.requestedAt) : "—"}</dd>
       <dt>Render time</dt><dd>${t.startedAt && e ? fmtDur(e - t.startedAt) : "—"}</dd>
       <dt>Total (request → result)</dt><dd>${e ? fmtDur(e - t.requestedAt) : isActive(v) ? fmtDur(now() - t.requestedAt) + "…" : "—"}</dd>
-      <dt>kie.ai costTime</dt><dd>${v.kie?.costTime != null ? v.kie.costTime + " s" : "—"}</dd>
+      <dt>BeatAPI costTime</dt><dd>${v.kie?.costTime != null ? v.kie.costTime + " s" : "—"}</dd>
     </dl></div>
-    <div class="d-section"><div class="section-label">kie.ai &amp; billing</div><dl class="kv">
+    <div class="d-section"><div class="section-label">BeatAPI &amp; billing</div><dl class="kv">
       <dt>Task ID</dt><dd>${esc(v.taskId || "—")}</dd>
-      <dt>kie.ai state</dt><dd>${esc(v.kie?.state || "—")}</dd>
-      <dt>Credits charged by kie.ai</dt><dd>${n0(v.kie?.creditsConsumed || 0)}</dd>
+      <dt>BeatAPI state</dt><dd>${esc(v.kie?.state || "—")}</dd>
+      <dt>Credits charged by BeatAPI</dt><dd>${n0(v.kie?.creditsConsumed || 0)}</dd>
       <dt>Cost to you</dt><dd>${money((v.kie?.creditsConsumed || 0) * s.costPerCredit)}</dd>
       <dt>Customer credits</dt><dd class="text">${!v.credits ? "none (older video)" : v.status === "completed" ? (v.givenBack ? `${n0(v.credits)} charged, then given back` : `${n0(v.credits)} charged`) : v.status === "failed" ? `0 (${n0(v.credits)} returned)` : `${n0(v.credits)} reserved`}</dd>
       ${v.kie?.failCode ? `<dt>Fail code</dt><dd>${esc(v.kie.failCode)}</dd><dt>Fail message</dt><dd class="text">${esc(v.kie.failMsg || "")}</dd>` : ""}
@@ -99,7 +99,7 @@ function showUser(id) {
       <dt>Length</dt><dd class="text">${esc(u.credits.endsAt == null ? "No time limit" : u.credits.length || `${u.credits.days} days`)}</dd>
       <dt>Paid</dt><dd>${money(u.credits.usd)}</dd>
       <dt>Credits used or reserved</dt><dd>${n0(u.credits.used)}</dd>
-      <dt>kie.ai cost so far</dt><dd>${money(u.credits.cost * s.costPerCredit)}</dd>
+      <dt>BeatAPI cost so far</dt><dd>${money(u.credits.cost * s.costPerCredit)}</dd>
       <dt>Profit so far</dt><dd>${money(u.credits.usd - u.credits.cost * s.costPerCredit)}</dd>
       <dt>Profit if they use every credit</dt><dd>at least ${money(u.credits.usd - (u.credits.cost + (u.credits.expired ? 0 : u.credits.left * API_PER_CREDIT)) * s.costPerCredit)}</dd>
     </dl></div>` : ""}
@@ -107,7 +107,7 @@ function showUser(id) {
       <dt>Email</dt><dd>${esc(u.email)}</dd>
       <dt>Joined</dt><dd>${esc(fmtDT(u.createdAt, false))}</dd>
       <dt>Last used</dt><dd>${esc(us.lastAt ? fmtDT(us.lastAt) : "never")}</dd>
-      <dt>kie.ai credits used</dt><dd>${n0(us.credits)} · ${money(us.credits * s.costPerCredit)}</dd>
+      <dt>API credits used</dt><dd>${n0(us.credits)} · ${money(us.credits * s.costPerCredit)}</dd>
     </dl></div>
     <div class="d-section"><div class="section-label">Recent</div>
       ${vids.length ? `<div class="table-wrap"><table class="tbl"><tbody>${vids.map((v) => `<tr class="clickable" data-video="${esc(v.id)}"><td class="when">${esc(fmtDate(v.timestamps.requestedAt))}<small>${esc(fmtTime(v.timestamps.requestedAt))}</small></td><td class="prompt-cell" style="max-width:200px">${esc(v.prompt)}</td><td>${statusBadge(v)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="tile-foot">Nothing yet.</div>`}

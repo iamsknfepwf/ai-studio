@@ -21,21 +21,21 @@ function renderPlan() {
     <section class="panel hero-tile">
       <div class="alert ${cls}">${cls === "ok" ? ICONS.ok : ICONS.warn}<div><b style="font-size:16px">${esc(head)}</b><br>${esc(why)}</div></div>
       <div class="d-actions" style="margin-top:14px">
-        ${p.missing ? `<a class="btn primary" href="https://kie.ai/billing" target="_blank" rel="noopener">Top up on kie.ai</a>` : ""}
+        ${p.missing ? `<a class="btn primary" href="https://beatapi.io/dashboard/billing" target="_blank" rel="noopener">Top up on BeatAPI</a>` : ""}
         <button class="btn" id="addTopup">I topped up: record it</button>
         <button class="btn" id="refreshBal">${ICONS.refresh}Refresh balance</button>
       </div>
     </section>
     <div class="grid g-4">
-      ${tile("kie.ai balance", `${n0(p.balance)}<small>credits</small>`, `worth ${usdFor(p.balance)}`)}
+      ${tile("BeatAPI balance", `${n0(p.balance)}<small>credits</small>`, `worth ${usdFor(p.balance)}`)}
       ${tile("Needed for what you sold", `${n0(p.needed)}<small>credits</small>`, p.needed ? "at most, if customers use every credit" : "no customer has credits")}
       ${tile("Missing", p.missing ? `${n0(p.missing)}<small>credits</small>` : "0", p.missing ? `≈ ${usdFor(p.missing)} to cover everything sold` : "fully covered")}
       ${tile("Used per day", p.perDay ? `${n0(p.perDay)}<small>credits</small>` : "—", p.perDay ? `${n0(p.sample)} made in the last ${p.days < 1.5 ? "day" : Math.round(p.days) + " days"}${p.sample < 10 ? ", rough estimate" : ""}` : "nothing made in the last 7 days")}
     </div>
     ${chart ? chartPanel("chPlan", "When credits run out", `Estimate: ${n0(p.perDay)} credits a day, without a top-up`) : ""}
     <section class="panel">
-      <div class="panel-head"><div><h3>Customers with credits</h3><p>1 customer credit needs at most ${API_PER_CREDIT} kie.ai credits</p></div></div>
-      <div class="table-wrap"><table class="tbl"><thead><tr><th>Customer</th><th class="num">Credits left</th><th class="num">kie.ai credits needed</th><th class="num">Ends</th></tr></thead>
+      <div class="panel-head"><div><h3>Customers with credits</h3><p>1 customer credit needs at most ${API_PER_CREDIT} API credits</p></div></div>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Customer</th><th class="num">Credits left</th><th class="num">API credits needed</th><th class="num">Ends</th></tr></thead>
       <tbody>${rows.length ? rows.map((u) => `<tr class="clickable" data-user="${esc(u.id)}"><td>${userCell(byId(u.id))}</td><td class="num">${n0(u.left)}</td><td class="num">${n0(u.needed)}</td><td class="num">${u.endsAt == null ? "No time limit" : esc(fmtDT(u.endsAt, false))}</td></tr>`).join("") : `<tr class="empty-row"><td colspan="4">No customer has credits. Give some under Users.</td></tr>`}</tbody></table></div>
     </section>
     <section class="panel">

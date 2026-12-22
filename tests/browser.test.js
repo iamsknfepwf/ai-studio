@@ -2,7 +2,7 @@
 const { spawn } = require("child_process"), path = require("path"), fs = require("fs");
 const D = path.join(__dirname, "..") + path.sep, B = "http://localhost:3183", OUT = path.join(require("os").tmpdir(), "studio-tests");
 fs.mkdirSync(OUT, { recursive: true });
-const srv = spawn(process.execPath, ["server.js"], { cwd: D, env: { ...process.env, STORE: "memory", UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", KIE_API_KEY: "mock", MOCK_MS: "2500", MOCK_CREDIT: "30000", RETRY_DELAY_MS: "300", ADMIN_PASSWORD: "adm", SESSION_SECRET: "s", PORT: "3183" } });
+const srv = spawn(process.execPath, ["server.js"], { cwd: D, env: { ...process.env, STORE: "memory", UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", BEATAPI_API_KEY: "mock", MOCK_MS: "2500", MOCK_CREDIT: "30000", RETRY_DELAY_MS: "300", ADMIN_PASSWORD: "adm", SESSION_SECRET: "s", PORT: "3183" } });
 let log = ""; srv.stderr.on("data", (d) => (log += d));
 const chrome = spawn("C:/Program Files/Google/Chrome/Application/chrome.exe", ["--headless=new", "--remote-debugging-port=9383", `--user-data-dir=${path.join(OUT, "cp3-" + Date.now())}`, "--window-size=1440,900", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), jar = {}; let bad = 0;
@@ -31,7 +31,7 @@ const stop = (c) => { srv.kill(); chrome.kill(); process.exit(c); };
   await send("Page.navigate", { url: B + "/admin/#/users" }); await until(() => ev(`!document.getElementById('auth').hidden`));
   await ev(`document.getElementById('authPass').value='adm';document.querySelector('.auth-btn').click()`);
   await until(() => ev(`!!document.querySelector('tr[data-user="${id}"]')`)); await click(`tr[data-user="${id}"]`); ok("no 'videos left' anywhere for users", !/videos? (left|plan|to start)/i.test(await txt("body"))); await click(`#drawerBody [data-week]`);
-  const prev = await txt("#wkPreview"); ok("admin preview: $120 cost, at least $180 profit", /120\.00/.test(prev) && /180\.00/.test(prev), prev); await shot("cr-admin-week.png");
+  const prev = await txt("#wkPreview"); ok("admin preview: $171 cost, at least $129 profit", /171\.00/.test(prev) && /129\.00/.test(prev), prev); await shot("cr-admin-week.png");
   ok("ready buttons for how long, No time limit is the default and already picked", /24 hours/.test(await txt("#wkPresets")) && await ev("document.querySelector('#wkPresets [data-dur=\"1|never\"]').classList.contains('is-on')") && /^No time limit/.test(await txt("#wkEnds")), await txt("#wkEnds"));
   await click('#wkPresets [data-dur="24|hours"]');
   ok("preview shows the exact end in the admin's own time zone", /Ends .+ · in (24h 0m|23h 59m) · counted from the moment you press the button/.test(await txt("#wkEnds")), await txt("#wkEnds"));

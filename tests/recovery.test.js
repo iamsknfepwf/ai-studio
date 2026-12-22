@@ -2,7 +2,7 @@
 const { spawn } = require("child_process"); const path = require("path"), fs = require("fs");
 const D = path.join(__dirname, "..") + path.sep, OUT = path.join(require("os").tmpdir(), "studio-tests"), B = "http://localhost:3177";
 fs.mkdirSync(OUT, { recursive: true });
-const srv = spawn(process.execPath, ["server.js"], { cwd: D, env: { ...process.env, STORE: "memory", UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", KIE_API_KEY: "mock", MOCK_MS: "4000", RETRY_DELAY_MS: "1000", ADMIN_PASSWORD: "adm", SESSION_SECRET: "s", PORT: "3177" } });
+const srv = spawn(process.execPath, ["server.js"], { cwd: D, env: { ...process.env, STORE: "memory", UPSTASH_REDIS_REST_URL: "", UPSTASH_REDIS_REST_TOKEN: "", BEATAPI_API_KEY: "mock", MOCK_MS: "4000", RETRY_DELAY_MS: "1000", ADMIN_PASSWORD: "adm", SESSION_SECRET: "s", PORT: "3177" } });
 let log = ""; srv.stderr.on("data", (d) => (log += d)); srv.stdout.on("data", (d) => (log += d));
 const chrome = spawn("C:/Program Files/Google/Chrome/Application/chrome.exe", ["--headless=new", "--remote-debugging-port=9377", `--user-data-dir=${path.join(OUT, "cpf-" + Date.now())}`, "--window-size=1440,900", "--no-first-run", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -19,7 +19,8 @@ const DEFAULT_SETTINGS = {
 const UPLOAD = {
   image: { types: ["image/jpeg", "image/png", "image/webp"], max: 50_000_000 },
   video: { types: ["video/mp4", "video/quicktime"], max: 50 * 1024 * 1024 },
-  audio: { types: ["audio/wav", "audio/x-wav", "audio/wave", "audio/mpeg", "audio/mp3", "audio/ogg", "audio/flac", "audio/x-flac", "audio/mp4", "audio/x-m4a", "audio/m4a"], max: 128 * 1024 * 1024 },
+  // BeatAPI takes WAV, MP3, AAC and M4A, up to 50 MB
+  audio: { types: ["audio/wav", "audio/x-wav", "audio/wave", "audio/mpeg", "audio/mp3", "audio/aac", "audio/mp4", "audio/x-m4a", "audio/m4a"], max: 50_000_000 },
 };
 
 module.exports = { PORT, DAY, ACTIVE, PUBLIC, DEFAULT_SETTINGS, UPLOAD };

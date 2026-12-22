@@ -75,7 +75,7 @@ function weekDialog(uid) {
     });
   const upd = () => {
     const c = parseInt($("#wkCredits").value, 10) || 0, paid = parseFloat($("#wkUsd").value) || 0, cost = c * API_PER_CREDIT * s.costPerCredit;
-    $("#wkPreview").innerHTML = `Costs you at most <b>${money(cost)}</b> (${n0(c * API_PER_CREDIT)} kie.ai credits) · profit at least <b${paid < cost ? ' style="color:var(--danger)"' : ""}>${money(paid - cost)}</b>`;
+    $("#wkPreview").innerHTML = `Costs you at most <b>${money(cost)}</b> (${n0(c * API_PER_CREDIT)} API credits) · profit at least <b${paid < cost ? ' style="color:var(--danger)"' : ""}>${money(paid - cost)}</b>`;
   };
   ["wkCredits", "wkUsd"].forEach((id) => $("#" + id).addEventListener("input", upd)); upd();
   wireDuration("wk");
@@ -194,16 +194,16 @@ function adminPasswordDialog() {
 }
 function kieKeyDialog() {
   openDialog(`
-    <h3>Change the kie.ai key</h3><p>We check the key with kie.ai first. If it doesn't work, nothing changes.</p>
+    <h3>Change the BeatAPI key</h3><p>We check the key with BeatAPI first. If it doesn't work, nothing changes.</p>
     <div class="form-row"><label for="kkNew">New key</label><input class="field" id="kkNew" name="key" type="password" autocomplete="off" required></div>
     <div class="form-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn primary">Check and save</button></div>`,
     async (fd) => { state.data = await state.api.changeKieKey(String(fd.get("key")).trim()); toast("New key is working", "ok"); rerender(); });
 }
 function topupDialog() {
   openDialog(`
-    <h3>Record a kie.ai top-up</h3><p>After buying credits on kie.ai, record it here so your costs stay accurate.</p>
-    <div class="form-row"><label for="tuCredits">Credits bought</label><input class="field" id="tuCredits" name="credits" type="number" min="1" step="1" required placeholder="e.g. 20000"></div>
-    <div class="form-row"><label for="tuUsd">Amount paid (USD)</label><input class="field" id="tuUsd" name="usd" type="number" min="0" step="0.01" required placeholder="e.g. 100"><small id="tuRate"></small></div>
+    <h3>Record a BeatAPI top-up</h3><p>After adding money on BeatAPI, record it here so your costs stay accurate. BeatAPI counts in dollars; here 1 API credit = $0.005, so $10 = 2,000 API credits (filled in for you).</p>
+    <div class="form-row"><label for="tuCredits">Credits bought</label><input class="field" id="tuCredits" name="credits" type="number" min="1" step="1" required placeholder="e.g. 2000"></div>
+    <div class="form-row"><label for="tuUsd">Amount paid (USD)</label><input class="field" id="tuUsd" name="usd" type="number" min="0" step="0.01" required placeholder="e.g. 10"><small id="tuRate"></small></div>
     <div class="form-row"><label for="tuNote">Note (optional)</label><input class="field" id="tuNote" name="note" maxlength="140" placeholder="e.g. Invoice #1234"></div>
     <div class="form-actions"><button type="button" class="btn ghost" data-close>Cancel</button><button type="submit" class="btn primary">Record top-up</button></div>`,
     async (fd) => {
@@ -211,7 +211,8 @@ function topupDialog() {
       toast("Top-up recorded", "ok"); rerender();
     });
   const upd = () => { const c = parseFloat($("#tuCredits").value), u = parseFloat($("#tuUsd").value); $("#tuRate").textContent = c > 0 && u >= 0 ? `${money(u / c)} per credit` : ""; };
-  $("#tuCredits").addEventListener("input", upd); $("#tuUsd").addEventListener("input", upd);
+  $("#tuCredits").addEventListener("input", upd);
+  $("#tuUsd").addEventListener("input", () => { const u = parseFloat($("#tuUsd").value); if (u > 0) $("#tuCredits").value = Math.round(u / 0.005); upd(); });
 }
 
 export { closeDialog, quickLimit, weekDialog, adjustDialog, addUserDialog, passwordDialog, editUserDialog, adminPasswordDialog, kieKeyDialog, topupDialog };

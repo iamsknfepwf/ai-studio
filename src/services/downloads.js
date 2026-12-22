@@ -1,4 +1,4 @@
-// If kie.ai can't make a download link right now, the normal video link still works.
+// The provider's result link is the download link (BeatAPI keeps it at least 72 hours).
 const kie = require("../kie");
 
 async function downloadLink(v) {

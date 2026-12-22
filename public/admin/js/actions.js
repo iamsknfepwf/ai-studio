@@ -89,7 +89,7 @@ document.addEventListener("click", async (e) => {
   if (id === "modelsOriginal") { $("#page").innerHTML = modelsForm(state.data.defaults.catalog); dirty(); toast("Defaults loaded. Save to apply"); }
   if (id === "saveSite") save({ site: readSite() }, "Changes published");
   if (id === "saveModels") save(readModels(), "Changes published");
-  if (id === "refreshBal" || id === "refreshBal2") { state.data = await state.api.refreshBalance(); toast("Balance refreshed from kie.ai", "ok"); rerender(); }
+  if (id === "refreshBal" || id === "refreshBal2") { state.data = await state.api.refreshBalance(); toast("Balance refreshed from BeatAPI", "ok"); rerender(); }
   if (id === "exportCsv") exportCsv();
   if (id === "saveSettings") {
     const s = { leadDays: Math.max(0, parseInt($("#setLead").value, 10) || 0), paused: $("#setPaused").checked, lowBalanceAlert: Math.max(0, parseInt($("#setLow").value, 10) || 0), keepMinutes: Math.max(5, parseInt($("#setKeep").value, 10) || 60), autoRetries: Math.min(5, Math.max(0, parseInt($("#setRetries").value, 10) || 0)) };
