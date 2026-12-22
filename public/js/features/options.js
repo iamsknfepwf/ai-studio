@@ -6,16 +6,61 @@ import { updateEstimate, updateHint } from "./generate.js";
 
 // ═════════ Composer: ratio & duration ═════════
 const unit = (m) => (m.kind === "image" ? "image" : "sec");
-function renderModels() {
-  const ids = state.me?.models || ["studio"];
-  els.modelLabel.textContent = `${M.name} · ${M.qualities.find((q) => q.id === state.quality).label}`;
-  els.modelPop.innerHTML = ids.map((id) => {
-    const m = MODELS[id]; if (!m) return "";
-    return `<div class="model-opt ${m === M ? "is-on" : ""}" data-pick="${m.id}" role="button" tabindex="0">
-      <div class="model-text"><b>${esc(m.name)}</b><small>${esc(m.about)}</small></div>
+// The menu: search, All / Video / Image, and a list that scrolls inside the screen.
+const ICO = {
+  video: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10 5-3v10l-5-3z"/></svg>',
+  image: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>',
+};
+const pick = { q: "", kind: "all" };
+function modelShell() {
+  if (els.modelPop.querySelector(".model-list")) return;
+  els.modelPop.innerHTML = `<div class="model-head">
+      <label class="model-search"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="modelSearch" type="search" placeholder="Search models" autocomplete="off" spellcheck="false" aria-label="Search models"></label>
+      <div class="model-tabs" role="tablist"></div>
+    </div>
+    <div class="model-list" role="listbox"></div>
+    <div class="model-note"></div>`;
+  const input = els.modelPop.querySelector("#modelSearch");
+  input.addEventListener("input", () => { pick.q = input.value; renderModels(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); if (input.value) { input.value = pick.q = ""; renderModels(); } else closePops(); }
+    if (e.key === "Enter") { e.preventDefault(); const first = els.modelPop.querySelector(".model-list [data-pick]"); if (first) pickFrom(first); }
+  });
+  els.modelPop.querySelector(".model-tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-kind]"); if (b) { pick.kind = b.dataset.kind; renderModels(); } });
+}
+const row = (m) => `<div class="model-opt ${m === M ? "is-on" : ""}" data-pick="${m.id}" role="option" tabindex="0" aria-selected="${m === M}">
+      <span class="model-ico">${ICO[m.kind]}</span>
+      <div class="model-text"><b>${esc(m.name)}</b>${m.about ? `<small>${esc(m.about)}</small>` : ""}</div>
       <div class="model-q">${m.qualities.filter((q) => !q.off).map((q) => `<button type="button" data-model="${m.id}" data-q="${q.id}" class="${m === M && q.id === state.quality ? "is-on" : ""}" aria-pressed="${m === M && q.id === state.quality}"><span>${esc(q.label)}</span><small>${q.rate} / ${unit(m)}</small></button>`).join("")}</div>
     </div>`;
-  }).join("") + (site.modelsNote ? `<div class="model-note">${esc(site.modelsNote)}</div>` : "");
+function renderModels() {
+  modelShell();
+  els.modelLabel.textContent = `${M.name} · ${M.qualities.find((q) => q.id === state.quality).label}`;
+  const all = (state.me?.models || ["studio"]).map((id) => MODELS[id]).filter(Boolean);
+  const n = { video: all.filter((m) => m.kind === "video").length, image: all.filter((m) => m.kind === "image").length };
+  if (!n[pick.kind]) pick.kind = "all";
+  const tabs = els.modelPop.querySelector(".model-tabs");
+  tabs.hidden = !n.video || !n.image; // only one kind: nothing to choose between
+  tabs.innerHTML = [["all", "All", all.length], ["video", "Video", n.video], ["image", "Image", n.image]]
+    .map(([k, l, c]) => `<button type="button" role="tab" data-kind="${k}" class="${pick.kind === k ? "is-on" : ""}" aria-selected="${pick.kind === k}">${l}<span>${c}</span></button>`).join("");
+  const q = pick.q.trim().toLowerCase();
+  const shown = all.filter((m) => (pick.kind === "all" || m.kind === pick.kind) && (!q || `${m.name} ${m.about}`.toLowerCase().includes(q)));
+  const list = els.modelPop.querySelector(".model-list");
+  list.innerHTML = !shown.length ? `<div class="model-empty">No model matches “${esc(pick.q.trim())}”</div>`
+    : pick.kind === "all" && !q && n.video && n.image
+      ? ["video", "image"].map((k) => `<div class="model-sec">${k === "video" ? "Video" : "Image"}</div>` + shown.filter((m) => m.kind === k).map(row).join("")).join("")
+      : shown.map(row).join("");
+  const note = els.modelPop.querySelector(".model-note");
+  note.textContent = site.modelsNote || ""; note.hidden = !site.modelsNote;
+}
+// Fits the menu into the space above its button, so nothing is cut off and the list scrolls instead.
+function fitModelPop() {
+  // the menu hangs above its positioned parent: the button's group on desktop, the whole composer on phones
+  const top = (els.modelPop.offsetParent || els.modelBtn).getBoundingClientRect().top;
+  els.modelPop.style.setProperty("--pop-max", Math.max(240, Math.min(620, top - 24)) + "px");
+  els.modelPop.querySelector(".model-opt.is-on")?.scrollIntoView({ block: "nearest" });
+  if (matchMedia("(pointer: fine)").matches) els.modelPop.querySelector("#modelSearch")?.focus({ preventScroll: true });
 }
 function setModel(id, quality) {
   pickModel(id);
@@ -85,8 +130,10 @@ els.durPresets.addEventListener("click", (e) => { const b = e.target.closest("[d
 function togglePop(btn, pop) {
   const open = pop.hidden;
   closePops();
-  if (open) { pop.hidden = false; btn.setAttribute("aria-expanded", "true"); }
+  if (open) { pop.hidden = false; btn.setAttribute("aria-expanded", "true"); if (pop === els.modelPop) fitModelPop(); }
 }
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePops(); });
+addEventListener("resize", () => { if (!els.modelPop.hidden) fitModelPop(); });
 function closePops() {
   [[els.modelBtn, els.modelPop], [els.ratioBtn, els.ratioPop], [els.durBtn, els.durPop]].forEach(([b, p]) => { p.hidden = true; b.setAttribute("aria-expanded", "false"); });
 }
