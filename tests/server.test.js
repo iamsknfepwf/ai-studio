@@ -103,6 +103,9 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   { const id = ends[3].id, d1 = await req("cred", "DELETE", `/api/videos/${id}`), list = (await req("cred", "GET", "/api/videos")).d.videos;
     ok("customer deletes a finished one: gone from their page, kept in admin", d1.s === 200 && !list.some((x) => x.id === id) && (await snap()).videos.some((x) => x.id === id), [d1, list.length]);
     ok("deleting it again: not found", (await req("cred", "DELETE", `/api/videos/${id}`)).s === 404); }
+  { const h = (await req("cred", "GET", "/api/history")).d, raw = JSON.stringify(h).toLowerCase();
+    ok("history: every generation incl. deleted, plan numbers, statuses", h.items.length >= 13 && h.items.some((x) => x.id === ends[3].id && x.deleted) && h.plan && h.plan.left === (await me("cred")).creditsLeft && h.items.every((x) => ["queued", "processing", "completed", "failed"].includes(x.status)), h.plan);
+    ok("history: no provider, cost or end date in it", !/beatapi|kie|expectedcost|costtime|endsat|expires/.test(raw)); }
   ok("customer sees no provider task id or cost", !/task|kie|expectedCost|periodId/i.test(Object.keys(started[0].d).join()), Object.keys(started[0].d));
 
   // failures

@@ -43,6 +43,7 @@ const httpApi = {
     return () => { stopped = true; clearTimeout(timer); es.close(); };
   },
   downloadHref(v) { return `${C.apiBase}/videos/${encodeURIComponent(v.id)}/download`; },
+  async history() { return getJSON("/history"); },
   remove(id) { return sendJSON("DELETE", `/videos/${encodeURIComponent(id)}`); },
 };
 // Repeats a call after connection problems or while the server restarts.

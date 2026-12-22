@@ -7,6 +7,7 @@ import { syncPrompt } from "./features/prompt.js";
 import { renderRefs } from "./features/references.js";
 import { setModel, setDuration, loadChoices } from "./features/options.js";
 import { refreshMe, showAuth } from "./features/account.js";
+import "./features/history.js";
 
 // expiry countdowns, once a minute
 setInterval(() => {

@@ -24,6 +24,23 @@ router.get("/videos", requireUser, wrap(async (req, res) => {
   res.json({ videos: (await store.userVideos(req.user.id, 200)).filter((v) => !v.deletedByUser).map((v) => userView(v, s)).filter(keep) });
 }));
 
+// The customer's credit history: every generation with what it took or gave back, newest first.
+// Deleted ones are included (the credits still moved). Never sent: provider details, our costs, end dates.
+router.get("/history", requireUser, wrap(async (req, res) => {
+  const [list, period] = await Promise.all([store.userVideos(req.user.id, 500), store.getPeriod(req.user.id)]);
+  const c = period ? await creditState(req.user.id, period) : null;
+  res.json({
+    plan: c ? { credits: c.credits, used: c.used, left: c.left } : null,
+    items: list.map((v) => ({
+      id: v.id, model: modelOf(v), kind: MODELS[modelOf(v)].kind, quality: v.quality || null, duration: v.duration > 0 ? v.duration : null,
+      credits: v.credits || 0, status: isActive(v) ? (v.status === "generating" ? "processing" : "queued") : v.status,
+      tries: (v.attempts || []).length + (isActive(v) ? 1 : 0), typicalSeconds: v.typicalSeconds || null,
+      prompt: String(v.prompt || "").slice(0, 300), deleted: !!v.deletedByUser, transparent: v.background === "transparent",
+      at: { requested: v.timestamps.requestedAt, started: v.timestamps.startedAt || null, done: v.timestamps.completedAt || v.timestamps.failedAt || null },
+    })),
+  });
+}));
+
 // The customer deletes one from their page. It is only hidden from them: admin keeps the record
 // (who made it, credits, cost) as proof. A running one can't be deleted: its credits are still on hold.
 router.delete("/videos/:id", requireUser, wrap(async (req, res) => {
