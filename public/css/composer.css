@@ -193,3 +193,10 @@ input[type=range]:disabled { opacity: .35; }
 
 .icon-btn { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: var(--muted); transition: background .2s var(--ease), color .2s var(--ease); }
 .icon-btn:hover { background: var(--surface-3); color: var(--text); }
+
+/* Transparent background switch (GPT Image models) */
+.bg-toggle[hidden] { display: none; }
+.bg-toggle.is-on { color: #fff; border-color: color-mix(in srgb, var(--a-light) 60%, transparent); background: color-mix(in srgb, var(--accent) 24%, transparent); }
+/* Generate when credits are too low: looks switched off */
+.generate.is-short { opacity: .45; filter: grayscale(.7); cursor: not-allowed; box-shadow: none; }
+.generate.is-short:hover { transform: none; filter: grayscale(.7); }

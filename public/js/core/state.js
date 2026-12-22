@@ -31,7 +31,7 @@ const els = {
   gallery: $("#gallery"), empty: $("#emptyState"), noResults: $("#noResults"), ideas: $("#ideas"),
   prompt: $("#prompt"), hl: $("#promptHl"), menu: $("#mentionMenu"),
   refs: $("#refs"), fileInput: $("#fileInput"), composer: $("#composer"),
-  modelBtn: $("#modelBtn"), modelPop: $("#modelPop"), modelLabel: $("#modelLabel"),
+  bgBtn: $("#bgBtn"), modelBtn: $("#modelBtn"), modelPop: $("#modelPop"), modelLabel: $("#modelLabel"),
   ratioBtn: $("#ratioBtn"), ratioPop: $("#ratioPop"), ratioIcon: $("#ratioIcon"), ratioLabel: $("#ratioLabel"),
   durBtn: $("#durBtn"), durPop: $("#durPop"), durLabel: $("#durLabel"), durValue: $("#durValue"),
   durRange: $("#durRange"), durPresets: $("#durPresets"),

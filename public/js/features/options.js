@@ -68,6 +68,7 @@ function setModel(id, quality) {
   if (state.continueFrom && !M.canContinue) clearContinue();
   const video = M.kind === "video";
   $("#durGroup").hidden = !video; $("#soundBadge").hidden = !video || !site.soundLabel;
+  els.bgBtn.hidden = !M.transparent; setTransparent(state.transparent);
   if (video) {
     const D = M.duration;
     els.durRange.min = D.min; els.durRange.max = D.max;
@@ -77,6 +78,14 @@ function setModel(id, quality) {
   setPlaceholder();
   setRatio(state.ratio); setDuration(state.duration); renderModels(); updateHint();
 }
+// Transparent background: only on models that can make one; the choice is remembered.
+function setTransparent(on) {
+  state.transparent = !!on;
+  els.bgBtn.classList.toggle("is-on", state.transparent);
+  els.bgBtn.setAttribute("aria-pressed", String(state.transparent));
+  saveChoices();
+}
+els.bgBtn.addEventListener("click", () => { setTransparent(!state.transparent); if (state.transparent) toast("Transparent background on: only the subject, saved as PNG"); });
 function setPlaceholder() {
   els.prompt.placeholder = state.continueFrom ? "Describe what happens next in the previous video…"
     : M.kind === "image" ? site.promptImage
@@ -144,12 +153,12 @@ els.durBtn.addEventListener("click", (e) => { e.stopPropagation(); togglePop(els
 document.addEventListener("click", (e) => { if (!e.composedPath().some((n) => n.classList?.contains("popover") || n.classList?.contains("ctrl-group"))) closePops(); });
 
 function saveChoices() {
-  try { localStorage.setItem("studio-choices", JSON.stringify({ picked: state.picked, model: M.id, quality: state.quality, ratio: state.ratio, duration: state.duration })); } catch {}
+  try { localStorage.setItem("studio-choices", JSON.stringify({ picked: state.picked, model: M.id, quality: state.quality, ratio: state.ratio, duration: state.duration, transparent: !!state.transparent })); } catch {}
 }
 function loadChoices() {
   try {
     const c = JSON.parse(localStorage.getItem("studio-choices") || "null");
-    if (c) { state.hadChoices = true; state.picked = !!c.picked; if (c.picked && MODELS[c.model]) state.savedModel = [c.model, c.quality]; state.ratio = c.ratio || state.ratio; state.duration = c.duration || state.duration; }
+    if (c) { state.hadChoices = true; state.picked = !!c.picked; if (c.picked && MODELS[c.model]) state.savedModel = [c.model, c.quality]; state.ratio = c.ratio || state.ratio; state.duration = c.duration || state.duration; state.transparent = !!c.transparent; }
   } catch {}
 }
 

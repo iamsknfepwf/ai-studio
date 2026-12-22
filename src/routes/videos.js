@@ -64,6 +64,7 @@ router.post("/videos", requireUser, wrap(async (req, res) => {
   const audios = (refs.audios || []).filter(okUrl).slice(0, M.limits.audios);
   if (M.limits.total && images.length + videos.length + audios.length > M.limits.total) throw httpErr(400, `Up to ${M.limits.total} references in total`);
   if (ratio === "auto" && M.autoNeedsImage && !images.length) ratio = M.defaultRatio;
+  const background = M.transparent && b.background === "transparent" ? "transparent" : null;
   let previous = null;
   if (b.previousVideoId) {
     previous = await store.getVideo(String(b.previousVideoId));
@@ -100,7 +101,7 @@ router.post("/videos", requireUser, wrap(async (req, res) => {
   const t = now();
   const v = {
     id, attempts: [], attemptAt: t, nextRetryAt: null, previousVideoUrl: previous?.videoUrl || null, userId: req.user.id, taskId: null, status: "queued", prompt, ratio, duration,
-    model: M.id, quality, credits: price.credits, inputSeconds: price.inputSeconds, expectedCost, periodId: period.id, refunded: false,
+    model: M.id, quality, background, credits: price.credits, inputSeconds: price.inputSeconds, expectedCost, periodId: period.id, refunded: false,
     actualDuration: null, width: null, height: null,
     references: { images, videos, audios }, refs: { images: images.length, videos: videos.length, audios: audios.length },
     previousVideoId: previous ? previous.id : null, givenBack: false, videoUrl: null, error: null,

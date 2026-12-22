@@ -11,7 +11,7 @@ function refs(body, { images = [], videos = [], audios = [] }) {
   return images.length + videos.length + audios.length;
 }
 
-function buildTask({ model = "studio", quality, prompt, ratio, duration, images = [], videos = [], audios = [], previousVideo = null }) {
+function buildTask({ model = "studio", quality, prompt, ratio, duration, images = [], videos = [], audios = [], previousVideo = null, background = null }) {
   if (model === "pro") { // HappyWan
     const body = { model: "happywan", prompt: spaced(prompt), resolution: quality, duration, generate_audio: true };
     // "adaptive" follows a reference video and only works with one
@@ -38,11 +38,13 @@ function buildTask({ model = "studio", quality, prompt, ratio, duration, images 
   if (model === "canvas") { // GPT Image 2
     const body = { model: "gpt-image-2", prompt: plain(prompt), aspect_ratio: ratio, resolution: quality };
     if (images.length) body.images = images;
+    if (background === "transparent") body.background = "transparent";
     return { path: IMAGE, body };
   }
   if (model === "flare" || model === "sunburst") { // GPT Image 2.5 Flare / Sunburst
     const body = { model: "gpt-image-2.5-" + model, prompt: plain(prompt), aspect_ratio: ratio, resolution: quality };
     if (images.length) body.images = images;
+    if (background === "transparent") body.background = "transparent";
     return { path: IMAGE, body };
   }
   if (model === "prism") { // Nano Banana Pro

@@ -59,7 +59,7 @@ async function submitAttempt(v) {
   try {
     // One key per attempt: if the answer is lost, sending it again returns the same task, never a second one.
     const idem = `${v.id}-a${(v.attempts || []).length + 1}`;
-    v.taskId = await kie.createTask({ model: modelOf(v), quality: v.quality, prompt: v.prompt, ratio: v.ratio, duration: v.duration, ...v.references, previousVideo: v.previousVideoUrl || null }, v.expectedCost, idem);
+    v.taskId = await kie.createTask({ model: modelOf(v), quality: v.quality, prompt: v.prompt, ratio: v.ratio, duration: v.duration, ...v.references, previousVideo: v.previousVideoUrl || null, background: v.background || null }, v.expectedCost, idem);
   } catch (e) {
     console.error("[createTask]", v.id, e.code, e.message);
     v.kie.creditsConsumed = 0;
