@@ -33,12 +33,14 @@ const DEFAULT_CATALOG = {
   pro: { name: "HappyWan", about: "With sound", maxSeconds: 45, defaultSeconds: 10, off: [], labels: {} },
   picture: { name: "Seedream 5.5", about: "Images and image editing", off: [], labels: {} },
   canvas: { name: "GPT Image 2", about: "Images and image editing", off: [], labels: {} },
+  flare: { name: "GPT Image 2.5 Flare", about: "Images and image editing, up to 4K", off: [], labels: {} },
+  sunburst: { name: "GPT Image 2.5 Sunburst", about: "Images and image editing, up to 4K", off: [], labels: {} },
   prism: { name: "Nano Banana Pro", about: "Images with reference photos", off: [], labels: {} },
   minimax: { name: "MiniMax H3", about: "Videos over 15 seconds cost double per second", maxSeconds: 30, defaultSeconds: 10, off: [], labels: {} },
   grok: { name: "Grok Imagine Video 1.5", about: "Up to 15 seconds", maxSeconds: 15, defaultSeconds: 8, off: [], labels: {} },
 };
 // Only the admin sees these.
-const REAL_NAMES = { studio: "Muse 2", pro: "HappyWan", picture: "Seedream 5.5", canvas: "GPT Image 2", prism: "Nano Banana Pro", minimax: "MiniMax H3", grok: "Grok Imagine Video 1.5" };
+const REAL_NAMES = { studio: "Muse 2", pro: "HappyWan", picture: "Seedream 5.5", canvas: "GPT Image 2", prism: "Nano Banana Pro", flare: "GPT Image 2.5 Flare", sunburst: "GPT Image 2.5 Sunburst", minimax: "MiniMax H3", grok: "Grok Imagine Video 1.5" };
 
 // Every piece of text below is entirely the owner's choice, including a model's name,
 // description and quality labels — nothing here checks the wording against reality.

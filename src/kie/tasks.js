@@ -40,6 +40,11 @@ function buildTask({ model = "studio", quality, prompt, ratio, duration, images 
     if (images.length) body.images = images;
     return { path: IMAGE, body };
   }
+  if (model === "flare" || model === "sunburst") { // GPT Image 2.5 Flare / Sunburst
+    const body = { model: "gpt-image-2.5-" + model, prompt: plain(prompt), aspect_ratio: ratio, resolution: quality };
+    if (images.length) body.images = images;
+    return { path: IMAGE, body };
+  }
   if (model === "prism") { // Nano Banana Pro
     const body = { model: "nano-banana-pro", prompt: plain(prompt), aspect_ratio: ratio, resolution: quality, output_format: "png" };
     if (images.length) body.images = images;

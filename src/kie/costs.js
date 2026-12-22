@@ -15,7 +15,9 @@ const RATES = {
   minimax: { "768p": usd(0.03), "1080p": usd(0.047) }, // per second (x2 for 16-30 s), reference videos included
   grok: { "720p": usd(0.05), "1080p": usd(0.09) },  // per second
   picture: { "1K": usd(0.0149), "1.5K": usd(0.0149), "2K": usd(0.0264) },  // per image
-  canvas: { "1K": usd(0.013), "2K": usd(0.02) },                        // per image
+  canvas: { "1K": usd(0.013), "2K": usd(0.02), "4K": usd(0.03) },       // per image
+  flare: { "1K": usd(0.013), "2K": usd(0.018), "4K": usd(0.03) },       // per image, GPT Image 2.5 Flare
+  sunburst: { "1K": usd(0.013), "2K": usd(0.018), "4K": usd(0.03) },    // per image, GPT Image 2.5 Sunburst
   prism: { "1K": usd(0.039), "2K": usd(0.039) },                        // per image
 };
 const PER_IMAGE = { picture: usd(0.0057) };   // per uploaded image

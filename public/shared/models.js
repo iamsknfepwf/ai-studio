@@ -75,7 +75,29 @@
     },
     canvas: {
       id: "canvas", name: "Image Pro", kind: "image", about: "",
-      qualities: [{ id: "1K", rate: 3 }, { id: "2K", rate: 5 }],   // credits per image
+      qualities: [{ id: "1K", rate: 3 }, { id: "2K", rate: 5 }, { id: "4K", rate: 8 }],   // credits per image
+      defaultQuality: "1K",
+      promptMin: 1, promptMax: 5000,
+      ratios: ratios("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "auto"), defaultRatio: "auto",
+      duration: null,
+      limits: { images: 16, videos: 0, audios: 0, imageBytes: 30_000_000, videoBytes: 0, audioBytes: 0, audioTotalBytes: 0 },
+      types: { image: IMAGE, video: [], audio: [] },
+      perImage: 0, billInputVideo: false, canContinue: false,
+    },
+    flare: {
+      id: "flare", name: "Image Flare", kind: "image", about: "",
+      qualities: [{ id: "1K", rate: 3 }, { id: "2K", rate: 5 }, { id: "4K", rate: 8 }],   // credits per image
+      defaultQuality: "1K",
+      promptMin: 1, promptMax: 5000,
+      ratios: ratios("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "auto"), defaultRatio: "auto",
+      duration: null,
+      limits: { images: 16, videos: 0, audios: 0, imageBytes: 30_000_000, videoBytes: 0, audioBytes: 0, audioTotalBytes: 0 },
+      types: { image: IMAGE, video: [], audio: [] },
+      perImage: 0, billInputVideo: false, canContinue: false,
+    },
+    sunburst: {
+      id: "sunburst", name: "Image Sunburst", kind: "image", about: "",
+      qualities: [{ id: "1K", rate: 3 }, { id: "2K", rate: 5 }, { id: "4K", rate: 8 }],   // credits per image
       defaultQuality: "1K",
       promptMin: 1, promptMax: 5000,
       ratios: ratios("1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "auto"), defaultRatio: "auto",

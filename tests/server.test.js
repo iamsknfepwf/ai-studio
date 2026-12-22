@@ -32,6 +32,8 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   const gk = buildTask({ model: "grok", quality: "720p", prompt: "p", ratio: "3:2", duration: 8, images: ["https://x/i"] });
   ok("Grok Imagine Video 1.5 request", gk.body.model === "grok-imagine-video-1.5" && gk.body.resolution === "720p" && gk.body.aspect_ratio === "3:2" && gk.body.reference_images.length === 1, gk);
   const gp = buildTask({ model: "canvas", quality: "2K", prompt: "p", ratio: "auto" }), nb = buildTask({ model: "prism", quality: "1K", prompt: "p", ratio: "1:1", images: ["https://x/i"] });
+  const f4 = buildTask({ model: "flare", quality: "4K", prompt: "p @Image1", ratio: "auto", images: ["https://x/i"] }), s2 = buildTask({ model: "sunburst", quality: "2K", prompt: "p", ratio: "1:1" }), c4 = buildTask({ model: "canvas", quality: "4K", prompt: "p", ratio: "1:1" });
+  ok("GPT Image 2.5 Flare/Sunburst and GPT Image 2 4K requests", f4.path === "/v1/images/tasks" && f4.body.model === "gpt-image-2.5-flare" && f4.body.resolution === "4K" && f4.body.images.length === 1 && f4.body.prompt === "p image 1" && s2.body.model === "gpt-image-2.5-sunburst" && c4.body.resolution === "4K", [f4, s2, c4]);
   ok("GPT Image 2 and Nano Banana Pro requests", gp.body.model === "gpt-image-2" && gp.body.resolution === "2K" && nb.body.model === "nano-banana-pro" && nb.body.images.length === 1 && nb.body.output_format === "png", [gp, nb]);
   const { quote } = require(D + "public/shared/models"), costs = require(D + "src/kie/costs");
   ok("MiniMax: 16-30 s cost double per second, for us and the customer", quote({ model: "minimax", quality: "768p", duration: 15 }).credits === 45 && quote({ model: "minimax", quality: "768p", duration: 16 }).credits === 96 && Math.abs(costs.expected({ model: "minimax", quality: "768p", duration: 16 }) - 192) < 1e-6);
@@ -48,7 +50,7 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   const w1 = await week(c1);
   let m = await me("cred");
   const endOf = async (id) => (await snap()).users.find((u) => u.id === id).credits;
-  { const c = await endOf(c1); ok("week: 12,000 credits, exactly 7 days, 7 models", m.creditsLeft === 12000 && c.endsAt - c.startsAt === 7 * 864e5 && m.models.length === 7, { m, c }); }
+  { const c = await endOf(c1); ok("week: 12,000 credits, exactly 7 days, 9 models", m.creditsLeft === 12000 && c.endsAt - c.startsAt === 7 * 864e5 && m.models.length === 9, { m, c }); }
   ok("the customer gets no end time at all, only credits and a state", m.creditsState === "active" && !/endsAt|EndAt|startsAt|expire/i.test(JSON.stringify(m)), m);
   ok("double click on Start: one week, one sale", (await week(c1)).s === 409 && (await snap()).sales.filter((x) => x.userId === c1).length === 1);
   { const x = w1.d.sales.find((q) => q.userId === c1); ok("sale recorded at $300", x.usd === 300 && x.credits === 12000); }
