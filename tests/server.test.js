@@ -17,6 +17,11 @@ const mp4 = (sec, track = sec) => Buffer.concat([box("ftyp", Buffer.from("isom00
   ok("video length read from the file", Math.abs(videoSeconds(mp4(4.2)) - 4.2) < 0.01);
   ok("faked short header is ignored (real track is longer)", videoSeconds(mp4(1, 40)) === 40);
   ok("garbage and fragmented files: length unknown", videoSeconds(Buffer.from("hello world, not a video")) === null && videoSeconds(Buffer.concat([mp4(3), box("moof", Buffer.alloc(8))])) === null);
+  { process.env.MEDIA_BASE = "https://media.example.workers.dev"; process.env.MEDIA_KEY = require("crypto").randomBytes(32).toString("base64url");
+    const { hide, reveal } = require(D + "src/lib/mediaLinks"), real = "https://files.beatapi.io/outputs/task_abc/0.mp4", h = hide(real), h2 = hide(real, "video-1.mp4");
+    ok("hidden file links: no provider in them, same link = same token, they open back to the real one", !/beatapi|task_abc/.test(h) && h === hide(real) && h.startsWith("https://media.example.workers.dev/f/") && reveal(h) === real && reveal(h2) === real, h);
+    ok("hidden file links: a changed link is refused, others pass through", reveal(h.replace(/\/f\/(.)/, (m, c) => "/f/" + (c === "A" ? "B" : "A"))) === null && reveal("https://x/y") === "https://x/y");
+    delete process.env.MEDIA_BASE; delete process.env.MEDIA_KEY; }
   const hw = buildTask({ model: "pro", quality: "720p", prompt: "@Image1 waves at @Video2", ratio: "auto", duration: 10, images: ["https://x/i"], videos: ["https://x/v"] });
   ok("HappyWan request matches BeatAPI's page", hw.path === "/v1/videos/tasks" && hw.body.model === "happywan" && hw.body.resolution === "720p" && hw.body.aspect_ratio === "adaptive" && hw.body.prompt === "Image 1 waves at Video 2" && hw.body.duration === 10 && hw.body.task_type === "reference" && hw.body.reference_images.length === 1, hw);
   const hw2 = buildTask({ model: "pro", quality: "720p", prompt: "x", ratio: "auto", duration: 5, images: ["https://x/i"] });

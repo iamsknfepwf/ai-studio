@@ -13,6 +13,7 @@ const { changeUser } = require("../services/users");
 const { creditState } = require("../services/credits");
 const { userView } = require("../services/views");
 const { downloadLink } = require("../services/downloads");
+const { hide, reveal, mediaOn } = require("../lib/mediaLinks");
 const { latest, submitAttempt, wakeTracker } = require("../services/tracker");
 const { MODELS, quote, typicalSeconds } = require("../../public/shared/models");
 
@@ -77,9 +78,11 @@ router.post("/videos", requireUser, wrap(async (req, res) => {
   }
   const okUrl = (x) => typeof x === "string" && /^https:\/\/\S+$/i.test(x) && x.length < 2000;
   const refs = b.references || {};
-  const images = (refs.images || []).filter(okUrl).slice(0, M.limits.images);
-  const videos = (refs.videos || []).filter(okUrl).slice(0, M.limits.videos);
-  const audios = (refs.audios || []).filter(okUrl).slice(0, M.limits.audios);
+  // the page holds our hidden links; turn them back into the real ones (a changed link is dropped)
+  const real = (list) => (Array.isArray(list) ? list : []).map(reveal).filter(okUrl);
+  const images = real(refs.images).slice(0, M.limits.images);
+  const videos = real(refs.videos).slice(0, M.limits.videos);
+  const audios = real(refs.audios).slice(0, M.limits.audios);
   if (M.limits.total && images.length + videos.length + audios.length > M.limits.total) throw httpErr(400, `Up to ${M.limits.total} references in total`);
   if (ratio === "auto" && M.autoNeedsImage && !images.length) ratio = M.defaultRatio;
   const background = M.transparent && b.background === "transparent" ? "transparent" : null;
@@ -167,23 +170,35 @@ router.get("/videos/:id/stream", requireUser, wrap(async (req, res) => {
   tick();
 }));
 
+// Download: through our Cloudflare Worker when it is set up (no load on this server, provider link hidden),
+// otherwise sent by this server as an attachment so the browser saves it straight away.
 router.get("/videos/:id/download", requireUser, wrap(async (req, res) => {
+  const v = await readyFile(req);
+  const kind = MODELS[modelOf(v)].kind, ext = kind === "image" ? ((v.videoUrl.match(/\.(png|jpe?g|webp)(?:\?|$)/i) || [])[1] || "png").toLowerCase() : "mp4";
+  const name = `${kind}-${v.id.slice(-8)}.${ext}`;
+  if (mediaOn()) return res.redirect(hide(v.videoUrl, name) + "?dl=1");
+  await streamFile(req, res, await downloadLink(v), name);
+}));
+// Safety net: if the Worker can't serve a file (its free daily limit, an outage), the page asks here instead.
+router.get("/videos/:id/file", requireUser, wrap(async (req, res) => { await streamFile(req, res, (await readyFile(req)).videoUrl, null); }));
+
+async function readyFile(req) {
   const v = await store.getVideo(req.params.id);
   if (!v || v.userId !== req.user.id) throw httpErr(404, "Not found");
-  const view = userView(v, await settings());
-  if (view.expired) throw httpErr(410, "This video has expired");
+  if (userView(v, await settings()).expired) throw httpErr(410, "This video has expired");
   if (!v.videoUrl) throw httpErr(409, "Not ready yet");
-  const link = await downloadLink(v);
-  // Sent through our server as an attachment, so the browser saves it straight away.
-  // (A file on another website is only opened in a new page, never saved, when linked to directly.)
+  return v;
+}
+// Sends a provider file through this server; seeking works (Range). Never redirects to the provider while links are hidden.
+async function streamFile(req, res, link, name) {
   let up;
-  try { up = await fetch(link, { signal: AbortSignal.timeout(30000) }); } catch { up = null; }
-  if (!up?.ok || !up.body) return res.redirect(link); // can't fetch it now: the old way still works
-  const type = up.headers.get("content-type") || "application/octet-stream";
-  const ext = /png/.test(type) ? "png" : /jpe?g/.test(type) ? "jpg" : /webp/.test(type) ? "webp" : MODELS[modelOf(v)].kind === "image" ? "png" : "mp4";
-  res.set({ "Content-Type": type, "Content-Disposition": `attachment; filename="${MODELS[modelOf(v)].kind}-${v.id.slice(-8)}.${ext}"`, "Cache-Control": "private, no-store" });
-  if (up.headers.get("content-length")) res.set("Content-Length", up.headers.get("content-length"));
+  try { up = await fetch(link, { headers: req.headers.range ? { range: req.headers.range } : {}, signal: AbortSignal.timeout(30000) }); } catch { up = null; }
+  if (!up?.ok || !up.body) { if (mediaOn()) throw httpErr(502, "Not available right now. Please try again"); return res.redirect(link); }
+  res.status(up.status);
+  for (const k of ["content-type", "content-length", "content-range", "accept-ranges"]) { const x = up.headers.get(k); if (x) res.set(k, x); }
+  if (name) res.set("Content-Disposition", `attachment; filename="${name}"`);
+  res.set("Cache-Control", "private, no-store");
   require("stream").Readable.fromWeb(up.body).on("error", () => res.destroy()).pipe(res);
-}));
+}
 
 module.exports = router;

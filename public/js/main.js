@@ -9,6 +9,14 @@ import { setModel, setDuration, loadChoices } from "./features/options.js";
 import { refreshMe, showAuth } from "./features/account.js";
 import "./features/history.js";
 
+// If a hidden file link can't load (the media service's daily limit, an outage), ask our server for it instead.
+document.addEventListener("error", (e) => {
+  const el = e.target;
+  if (!(el instanceof HTMLImageElement || el instanceof HTMLVideoElement) || el.dataset.fb || !/\/f\/[\w-]{20,}/.test(el.currentSrc || el.src || "")) return;
+  const id = el.closest("[data-id]")?.dataset.id; if (!id) return;
+  el.dataset.fb = "1"; el.src = `${C.apiBase}/videos/${encodeURIComponent(id)}/file`;
+}, true);
+
 // expiry countdowns, once a minute
 setInterval(() => {
   let changed = false;

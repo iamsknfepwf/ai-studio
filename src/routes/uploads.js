@@ -7,6 +7,7 @@ const { UPLOAD } = require("../config");
 const { wrap, httpErr } = require("../lib/http");
 const { videoSeconds } = require("../lib/media");
 const { requireUser } = require("../middleware/auth");
+const { hide } = require("../lib/mediaLinks");
 
 // Reference upload: raw body, Content-Type = file type, ?kind=image|video|audio&name=…
 router.post("/uploads", requireUser, wrap(async (req, res) => {
@@ -23,7 +24,7 @@ router.post("/uploads", requireUser, wrap(async (req, res) => {
   const file = Buffer.concat(chunks), seconds = kind === "video" ? videoSeconds(file) : null;
   const url = await kie.upload(file, mime, fileName);
   await store.saveUpload(url, { userId: req.user.id, kind, size, mime, seconds });
-  res.json({ url, kind, seconds });
+  res.json({ url: hide(url), kind, seconds }); // the page gets our hidden link, never the provider's
 }));
 
 module.exports = router;
